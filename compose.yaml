@@ -1,0 +1,7 @@
+name: vhih-manager
+services:
+  bridge:
+    extends:
+      file: compose.base.yaml
+      service: bridge
+    network_mode: host

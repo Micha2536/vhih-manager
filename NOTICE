@@ -1,0 +1,9 @@
+vHiH Hue Bridge is an independent community project.
+The homee protocol implementation builds on homeejs by Tobias Graf.
+https://github.com/tobiasgraf/homeejs
+The original public-domain notice is preserved in LICENSE.
+Dependencies retain their own licenses. Philips Hue and homee are trademarks of their respective owners.
+
+vHiH Manager is a separate project based on vHiH Hue Bridge.
+The Shelly device definitions and demo module contract derive from hihmodul (see LICENSE-hihmodul).
+The MQTT output follows the device discovery approach of SmartHomeBoard Server.

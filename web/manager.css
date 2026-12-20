@@ -1,0 +1,59 @@
+[hidden]{display:none!important}
+#catalog,.routeOptions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.moduleTop{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.badge{font-size:12px;border-radius:20px;padding:6px 11px;background:#f1f3f8;color:#606780;font-weight:600}
+.ready,.shelly .tile{background:#e2f8f2;color:#08765e}
+.demo_default .tile{background:#fff1dc;color:#b66508}
+.integration{display:flex;flex-direction:column;align-items:stretch}
+.integration p{font-size:14px;line-height:1.55;margin:9px 0 24px;flex:1}
+.integration button{width:100%}
+#manual,.service.card{margin-top:20px}
+.manualEmpty{border-top:1px solid var(--border);padding:16px 0 0}
+#manualList .row>div{overflow-wrap:anywhere;min-width:0}
+#deviceEditor{width:min(490px,94vw)}
+#newDevice{display:grid;gap:14px}
+#newDevice .toolrow{margin-bottom:0}
+#newDevice label,.addressGrid label,.routeOptions label{font-size:14px;font-weight:600}
+#newDevice input:not([type=checkbox]),.addressGrid input,#newDevice select{display:block;width:100%;margin-top:7px;padding:0 12px;border:1px solid #dcdfea;background:#fafbfe;border-radius:10px;height:44px;color:inherit;font:inherit;font-size:16px;font-weight:400}
+.addressGrid{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:12px;margin:12px 0}
+.addressGrid input{min-width:0}
+#formError:empty{display:none}
+#formError{color:#b32847;margin:0;font-size:14px}
+.explain{color:#4b527a;background:#f5f5ff;padding:15px 18px;font-size:14px;border-radius:12px;line-height:1.55}
+#routeHint{margin:18px 0}
+.routeOptions label{padding:18px;border:1px solid var(--border);border-radius:13px;cursor:pointer}
+.routeOptions label:has(:checked){background:#f5f4ff;border-color:#8272ed;color:#5033c9}
+.routeOptions small{display:block;font-weight:400;margin:6px 0 0 23px}
+.routeOptions input{accent-color:var(--purple);margin:0 9px 0 0}
+#broker{margin-top:24px}
+#broker .toolrow{margin:22px 0 12px}
+.publishRow{display:grid;grid-template-columns:1fr 146px 146px;padding:12px 0;align-items:center;gap:12px;border-top:1px solid var(--border)}
+.publishRow strong{overflow-wrap:anywhere}
+.publishRow label{display:flex;align-items:center;gap:10px;font-size:14px}
+#transfer>.actions{justify-content:flex-end}
+[data-view=modules] .hero h1{letter-spacing:-1.8px}
+#portCheck{display:inline-block;margin-top:12px;color:var(--purple)}
+@media(max-width:850px){
+#catalog,.routeOptions{grid-template-columns:1fr;gap:12px}
+.integration{display:grid;grid-template-columns:1fr auto;column-gap:14px;align-items:center}
+.integration p{margin:5px 0 0}
+.integration button{grid-area:2/2/4/3;width:auto}
+.moduleTop{grid-column:1/-1;margin-bottom:10px}
+.routeOptions label{padding:12px}
+}
+@media(max-width:650px){
+#views{overflow-x:auto;gap:15px;justify-content:flex-start}
+#views button{white-space:nowrap;flex-shrink:0}
+.integration{display:flex;align-items:stretch}
+.integration button{margin-top:14px}
+.publishRow{grid-template-columns:1fr 1fr}
+.publishRow strong{grid-column:1/-1}
+#newDevice{display:flex;flex-direction:column}
+#manualList .row button{padding:0 10px}
+.brand{font-size:18px}
+}
+
+@media(max-width:540px){
+ #views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 6px}
+ #views button{justify-content:center;min-height:42px;font-size:13px}
+}

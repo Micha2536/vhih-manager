@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>vHiH Manager · Module</title>
+<link rel="stylesheet" href="panel.css">
+<script src="panel.js?v=2" defer></script>
+<link rel="stylesheet" href="monitor.css?v=3">
+<script src="monitor.js?v=4" defer></script>
+<link rel="stylesheet" href="manager.css">
+<script src="manager.js" defer></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 14.5 2M19 16A8 8 0 0 1 4.5 14"/></symbol>
+<symbol id="key" viewBox="0 0 24 24"><path d="M10 14a6 6 0 1 1 3 3L8 22H3v-5l7-7"/><circle cx="16" cy="8" r="1"/></symbol>
+<symbol id="net" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="6" rx="1.5"/><path d="M12 8v4M5 16v-4h14v4"/><rect x="2" y="16" width="6" height="6" rx="1.5"/><rect x="16" y="16" width="6" height="6" rx="1.5"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+<symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 19v3m6-3v3"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="tick" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+<symbol id="bulb" viewBox="0 0 24 24"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM10 21h4"/></symbol></defs></svg>
+<header><div class="wrap bar">
+<div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#573df0"/><path d="M10 23V13a4 4 0 0 1 8 0v14a4 4 0 0 0 8 0V17" stroke="white" fill="none" stroke-width="3.5" stroke-linecap="round"/><circle cx="27" cy="10" r="3" fill="#8ef8db"/></svg>vHiH Manager</div>
+<div class="sync"><span id="syncText">Lade Daten …</span><button class="icon" id="reload" aria-label="Jetzt aktualisieren" title="Jetzt aktualisieren"><svg class="i"><use href="#refresh"/></svg></button></div>
+</div></header>
+<main class="wrap">
+<div class="hero">
+<div class="copy">
+<div class="eyebrow"><span class="line"></span> HOMEE &nbsp; / &nbsp; VHIH</div>
+<h1>Module</h1>
+<div class="meta"><span class="pill" id="state"><span></span><b id="stateText">Dienst wird geprüft</b></span><span id="heroIp">–</span></div>
+</div>
+<img src="bridge.svg" alt="" class="art">
+</div>
+<p class="card" id="setup" hidden></p>
+<div id="alert" role="status" hidden></div>
+<div class="stats card" id="stats">
+<div><small>Hue Bridge</small><strong id="hueState">–</strong></div>
+<div><small id="connectionLabel">homee</small><strong id="homeeState">–</strong></div>
+<div><small>Betriebszeit</small><strong id="uptime">–</strong></div>
+<div><small>Letzter Hue-Abruf</small><strong id="lastHue">–</strong></div>
+</div>
+<nav id="views" aria-label="Ansicht">
+<button aria-pressed="true" data-view="modules">Module</button>
+<button aria-pressed="false" data-view="settings">Hue</button>
+<button aria-pressed="false" data-view="devices">Geräte <span id="nodeCount"></span></button>
+<button aria-pressed="false" data-view="output">Anbindung</button>
+<button aria-pressed="false" data-view="events">Live-Log</button>
+<button aria-pressed="false" data-view="status">Diagnose <span id="warnCount"></span></button>
+</nav>
+<p id="unavailable" hidden role="status">Die Bridge liefert keine Live-Daten. Dienst prüfen.</p>
+<section class="card section" id="devices" hidden>
+<div class="toolrow"><div><h2>Geräteübersicht</h2><p id="deviceCount"></p></div>
+<div class="filters"><input type="search" id="deviceSearch" placeholder="Name, ID oder UUID" aria-label="Geräte suchen"><select id="deviceFilter" aria-label="Geräte filtern">
+<option value="">Alle Geräte</option><option value="shelly">Shelly</option><option value="demo_default">Testlichter</option><option value="light">Lichter</option><option value="room">Räume</option><option value="zone">Zonen</option><option value="device">Sensoren und Taster</option><option value="relative_rotary">Drehregler</option><option value="problem">Fehlend oder unerreichbar</option></select></div></div>
+<div id="deviceList"></div>
+</section>
+<section class="card section" id="events" hidden>
+<div class="toolrow"><div><h2>Live-Log</h2><p>Die letzten 300 Meldungen seit dem Dienststart</p></div>
+<div class="filters"><input type="search" id="logSearch" placeholder="Name, IP oder WS-ID" aria-label="Log durchsuchen"><select id="logFilter" aria-label="Richtung">
+<option value="">Alle Meldungen</option><option value="module">Module</option><option value="panel">Panel → Hue</option><option value="out">homee → Hue</option><option value="in">Hue → homee</option><option value="ack">Hue bestätigt</option><option value="hue">Hue ohne Client</option><option value="system">System</option><option value="error">Fehler</option></select>
+<button id="pause">Pausieren</button></div></div>
+<div id="logList"></div>
+</section>
+<section class="grid section" id="status" hidden>
+<div class="card"><h2>Diagnose</h2><p id="diagSummary">Warte auf die Bridge …</p><div id="issues"></div><p><a id="portCheck" target="_blank" rel="noopener noreferrer">homee-Port 7681 testen ↗</a></p></div>
+<div class="card backup"><span class="tile"><svg class="i"><use href="#layers"/></svg></span><h2>Hue-Zuordnungen sichern</h2>
+<p>Der Download enthält den letzten beim Start gespeicherten Bestand mit Geräte-IDs, Attributen und Hue-Zuordnungen. Zugangsdaten und homee-Backups sind nicht enthalten.</p>
+<button id="download" class="primary" disabled>JSON herunterladen</button><p id="downloadNote" role="status"></p></div>
+</section>
+<section id="output" class="card section" hidden>
+<div class="toolrow"><div><h2>Geräte an homee übergeben</h2><p>Wähle einen Verbindungsweg für diesen Manager.</p></div><span class="badge" id="currentMode"></span></div>
+<form id="transfer">
+<div class="routeOptions">
+<label><input name="mode" value="local" type="radio">Nur lokal<small>Geräte im Panel testen</small></label>
+<label><input name="mode" value="hih" type="radio">homee in homee<small>Alle Geräte über die virtuelle Bridge</small></label>
+<label><input name="mode" value="mqtt" type="radio">MQTT Discovery<small>Ausgewählte Geräte direkt an homee</small></label>
+</div>
+<div id="broker" hidden>
+<div class="addressGrid"><label>IP des homee-Brokers<input name="host" inputmode="decimal" placeholder="192.168.1.20" maxlength="15"></label>
+<label>Port<input type="number" min="1" max="65535" value="1883" name="port"></label></div>
+<p>Nur im vertrauten Heimnetz verwenden. Wer am Broker auf die Befehlsthemen schreiben kann, kann freigegebene Geräte steuern.</p>
+<div class="toolrow"><h3>Kompatible Geräte</h3><button type="button" id="readList">Liste aktualisieren</button></div>
+<div id="publishList"></div>
+</div>
+<div class="explain" id="routeHint"></div>
+<div class="actions"><button type="submit" class="primary">Anbindung übernehmen</button></div>
+</form>
+</section>
+<section id="modules">
+<div id="catalog"></div>
+<section class="card section" id="manual">
+<div class="toolrow"><div><h2>Manuell angelegte Geräte</h2><p>Pausierte Geräte behalten ihre ID.</p></div><button id="addDevice" class="primary">＋ Gerät anlegen</button></div>
+<div id="manualList"></div>
+</section>
+</section>
+<div id="settings" hidden>
+<div class="grid">
+<section class="card settings">
+<div class="heading"><span class="tile"><svg class="i"><use href="#net"/></svg></span><h2>Verbindung</h2></div>
+<form id="address"><label for="ip">IP-Adresse der Hue Bridge</label>
+<div class="inputline"><input type="text" inputmode="decimal" id="ip" placeholder="192.168.1.10" autocomplete="off" maxlength="15" required disabled><button id="save" class="primary" disabled>Speichern</button></div>
+<div id="dirty" hidden>Änderung noch nicht gespeichert. <button type="button" class="link" id="reset">Zurücksetzen</button></div></form>
+<div class="row keyrow"><div><h3>Hue-Schlüssel</h3><p id="keyText">Wird geprüft …</p></div><button id="pair" disabled><svg class="i"><use href="#key"/></svg><span>Verbinden</span></button></div>
+</section>
+<section class="card settings">
+<div class="heading"><span class="tile"><svg class="i"><use href="#layers"/></svg></span><h2>Geräteabfrage</h2></div>
+<div class="row"><div><h3>Räume</h3><p>Alle Räume der Hue Bridge</p></div><span class="fixed"><svg class="i"><use href="#tick"/></svg>Immer aktiv</span></div>
+<label class="row" for="zone"><span><strong>Zonen</strong><small>Geräte aus mehreren Räumen bündeln</small></span><input id="zone" type="checkbox" role="switch" disabled></label>
+<label class="row" for="abfrageintervall"><span><strong>Lichtwerte abgleichen</strong><small>Zusätzliche Abfrage alle 35 Sekunden</small></span><input id="abfrageintervall" type="checkbox" role="switch" disabled></label>
+</section></div>
+</div>
+<section class="service card">
+<div class="heading"><span class="tile"><svg class="i"><use href="#chip"/></svg></span>
+<div><h2>Bridge-Dienst</h2><p>Gemeinsame Verbindung zu homee</p></div></div>
+<div class="actions">
+<button data-action="start" disabled><svg class="i"><use href="#play"/></svg>Starten</button>
+<button data-action="restart" disabled><svg class="i"><use href="#refresh"/></svg>Neustarten</button>
+<button data-action="stop" class="danger" disabled><svg class="i"><use href="#stop"/></svg>Stoppen</button>
+</div>
+</section>
+<footer><span id="hint">Geänderte Einstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 1</span></footer>
+</main>
+<dialog id="dialog" aria-labelledby="title"><h2 id="title"></h2><p id="question"></p><form method="dialog"><button value="no">Abbrechen</button><button value="yes" id="yes" class="primary">Bestätigen</button></form></dialog>
+<dialog id="deviceEditor" aria-labelledby="editorTitle">
+<form id="newDevice">
+<div class="toolrow"><h2 id="editorTitle">Gerät anlegen</h2><button class="icon" type="button" aria-label="Schließen" id="cancelEditor">×</button></div>
+<label>Modul<select name="module" id="provider"><option value="shelly">Shelly</option><option value="demo_default">Testlicht</option></select></label>
+<label>Gerätename<input name="name" maxlength="60" placeholder="z. B. Leselampe" required></label>
+<div id="shellyFields">
+<div class="addressGrid"><label>IPv4-Adresse<input name="ip" placeholder="192.168.1.25" inputmode="decimal" maxlength="15"></label>
+<label>Kanal<input name="channel" type="number" min="0" max="15" value="0" required></label></div>
+<label class="row"><span>Leistung und Energie<small>Nur bei Geräten mit Messfunktion</small></span><input type="checkbox" name="meters" role="switch"></label>
+</div>
+<div class="explain" id="effect"></div>
+<p id="formError" role="alert"></p>
+<button type="submit" class="primary">Anlegen und Dienst starten</button>
+</form>
+</dialog>
+</body></html>
