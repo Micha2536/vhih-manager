@@ -42,6 +42,7 @@
 <div class="stats card" id="stats">
 <div><small>Hue Bridge</small><strong id="hueState">–</strong></div>
 <div><small id="connectionLabel">homee</small><strong id="homeeState">–</strong></div>
+<div id="brokerStat" hidden><small>MQTT-Broker</small><strong id="brokerState">–</strong></div>
 <div><small>Betriebszeit</small><strong id="uptime">–</strong></div>
 <div><small>Letzter Hue-Abruf</small><strong id="lastHue">–</strong></div>
 </div>
@@ -74,18 +75,19 @@
 <button id="download" class="primary" disabled>JSON herunterladen</button><p id="downloadNote" role="status"></p></div>
 </section>
 <section id="output" class="card section" hidden>
-<div class="toolrow"><div><h2>Geräte an homee übergeben</h2><p>Wähle einen Verbindungsweg für diesen Manager.</p></div><span class="badge" id="currentMode"></span></div>
+<div class="toolrow"><div><h2>Geräte an homee übergeben</h2><p>Im Parallelbetrieb wählst du den Verbindungsweg für jedes Gerät einzeln.</p></div><span class="badge" id="currentMode"></span></div>
 <form id="transfer">
 <div class="routeOptions">
 <label><input name="mode" value="local" type="radio">Nur lokal<small>Geräte im Panel testen</small></label>
 <label><input name="mode" value="hih" type="radio">homee in homee<small>Alle Geräte über die virtuelle Bridge</small></label>
 <label><input name="mode" value="mqtt" type="radio">MQTT Discovery<small>Ausgewählte Geräte direkt an homee</small></label>
+<label><input name="mode" value="parallel" type="radio">HiH + MQTT<small>Beide Verbindungen parallel</small></label>
 </div>
 <div id="broker" hidden>
 <div class="addressGrid"><label>IP des homee-Brokers<input name="host" inputmode="decimal" placeholder="192.168.1.20" maxlength="15"></label>
 <label>Port<input type="number" min="1" max="65535" value="1883" name="port"></label></div>
 <p>Nur im vertrauten Heimnetz verwenden. Wer am Broker auf die Befehlsthemen schreiben kann, kann freigegebene Geräte steuern.</p>
-<div class="toolrow"><h3>Kompatible Geräte</h3><button type="button" id="readList">Liste aktualisieren</button></div>
+<div class="toolrow"><h3 id="selectionTitle">Kompatible Geräte</h3><button type="button" id="readList">Liste aktualisieren</button></div>
 <div id="publishList"></div>
 </div>
 <div class="explain" id="routeHint"></div>
@@ -124,7 +126,7 @@
 <button data-action="stop" class="danger" disabled><svg class="i"><use href="#stop"/></svg>Stoppen</button>
 </div>
 </section>
-<footer><span id="hint">Geänderte Einstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 1</span></footer>
+<footer><span id="hint">Geänderte Einstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 2</span></footer>
 </main>
 <dialog id="dialog" aria-labelledby="title"><h2 id="title"></h2><p id="question"></p><form method="dialog"><button value="no">Abbrechen</button><button value="yes" id="yes" class="primary">Bestätigen</button></form></dialog>
 <dialog id="deviceEditor" aria-labelledby="editorTitle">

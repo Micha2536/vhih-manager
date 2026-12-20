@@ -45,7 +45,13 @@ function status(s){
   setStatus('homeeState',s?(s.clients?'Verbunden':s.ready?'Getrennt':'Wartet'):'Unbekannt',!s||!s.ready?'wait':s.clients?'yes':'no');
   const mode=s?.mode||config?.output?.mode;
   el('connectionLabel').textContent=mode==='mqtt'?'MQTT-Broker':'homee';
-  el('portCheck').hidden=mode!=='hih';
+  el('portCheck').hidden=!['hih','parallel'].includes(mode);
+  el('stats').classList.toggle('parallel',mode==='parallel');
+  el('brokerStat').hidden=mode!=='parallel';
+  if(mode==='parallel'){
+    el('connectionLabel').textContent='homee in homee';
+    setStatus('brokerState',s?.broker?'Verbunden':s?.broker===false?'Getrennt':'Wartet',s?.broker?'yes':'wait');
+  }
   if(mode==='mqtt')setStatus('homeeState',s?.broker?'Verbunden':s?.broker===false?'Getrennt':'Wartet',s?.broker?'yes':'wait');
   if(mode==='local')setStatus('homeeState','Nur lokal','wait');
   el('lastHue').textContent=s?.lastHue?(new Date(s.now).toDateString()===new Date(s.lastHue).toDateString()?time(s.lastHue):date(s.lastHue)):'–';
@@ -168,7 +174,7 @@ function drawDevices(){
     if(hash===card.cache)continue;
     card.cache=hash;
     const label=field('div','','label');
-    label.append(field('strong',d.name),field('small',names[d.kind]+' · '+d.attrs.length+' Attribute'));
+    label.append(field('strong',d.name),field('small',names[d.kind]+' · '+d.attrs.length+' Attribute · '+({local:'Lokal',mqtt:'MQTT',hih:'HiH'})[d.output]));
     const ui=deviceControls(card,d);
     label.append(ui.note);
     const summary=card.firstChild;

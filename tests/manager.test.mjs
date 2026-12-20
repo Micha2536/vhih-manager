@@ -1,3 +1,5 @@
+import {WebSocket} from 'ws';
+import {validSelection,routes} from '../src/outputs/routing.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fork} from 'node:child_process';
@@ -59,7 +61,17 @@ test('Hue-Wiederherstellung, getrennte Nummern und kombinierte MQTT-Befehle',asy
   assert.deepEqual(puts,[['light','lamp',{on:{on:true},dimming:{brightness:60},color_temperature:{mirek:250}}]]);
 });
 
-test('Nur MQTT mit echtem Testbroker, Freigaben, Rückmeldung und Abmeldung',{timeout:12000},async t=>{
+test('Nur ein Ziel pro Gerät und kompatible MQTT-Funktionen',()=>{
+  const snapshot={ready:true,devices:[{id:1,mqtt:true,controls:{1:{}}},{id:2,mqtt:false},{id:3,mqtt:true}]};
+  const output={mode:'parallel',ids:[1],hihIds:[2],write:[1]};
+  assert.equal(validSelection(output,snapshot,{}),true);
+  assert.deepEqual([1,2,3].map(routes(output)),['mqtt','hih','local']);
+  for(const change of [{hihIds:[1]},{ids:[2],write:[],hihIds:[]},{ids:[1,3],write:[3]},{hihIds:[555]}])
+    assert.equal(validSelection({...output,...change},snapshot,{}),false);
+  assert.throws(()=>routes({...output,hihIds:[1]}));
+});
+
+for(const mode of ['mqtt','parallel'])test(mode+' mit echtem Testbroker, Freigaben, Rückmeldung und Abmeldung',{timeout:12000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vhih-mqtt-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const broker=await Aedes.createBroker();
@@ -73,8 +85,9 @@ test('Nur MQTT mit echtem Testbroker, Freigaben, Rückmeldung und Abmeldung',{ti
   const messages=[];
   peer.on('message',(topic,data)=>messages.push([topic,data.length?JSON.parse(data.toString()):null]));
   await peer.subscribeAsync(['homeassistant/device/+/config','vhih/+/+/state']);
-  const output={mode:'mqtt',host,port,ids:[10000,10001],write:[10000]};
+  const output={mode,host,port,ids:[10000,10001],write:[10000],hihIds:mode==='parallel'?[10003]:[]};
   const config=changeDevice(changeDevice(changeDevice({output},demo),{...demo,name:'Nur lesen'}),{...demo,name:'Privat'});
+  if(mode==='parallel')config.devices.push({...config.devices[0],id:10003,name:'Nur HiH'});
   const uid='001122334455';
   for(const [name,value] of Object.entries({config,identity:{uid,token:'a'.repeat(64)},access:{homee:'b'.repeat(18),admin:'c'.repeat(20)}}))
     fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify(value));
@@ -89,11 +102,30 @@ test('Nur MQTT mit echtem Testbroker, Freigaben, Rückmeldung und Abmeldung',{ti
   await until(()=>messages.filter(([topic])=>topic.endsWith('/config')).length>=2);
   assert.equal(messages.some(([topic])=>topic.includes('10002')),false);
   assert.equal(messages.find(([key])=>key===topic)[1].components.licht.command_topic,base+'set');
-  await checkHomeePorts();
+  const responses=[];
+  if(mode==='mqtt')await checkHomeePorts();
+  else{
+    const ws=new WebSocket('ws://127.0.0.1:7681/connection?access_token='+'a'.repeat(64));
+    t.after(()=>ws.terminate());
+    await once(ws,'open');
+    ws.on('message',buf=>responses.push(JSON.parse(buf)));
+    ws.send('GET:nodes');
+    await until(()=>responses.length);
+    assert.deepEqual(responses[0].nodes.map(n=>n.id),[10003]);
+    ws.send('PUT:nodes/0/attributes?IDs=100001,100021,100031&target_value=1');
+    await until(()=>responses.some(r=>r.attribute?.id===100031));
+    proc.send({id:9,view:'devices'});
+    const [{data}]=await once(proc,'message');
+    assert.deepEqual(data.devices.map(d=>[d.output,d.controls[1].value]),[['mqtt',0],['mqtt',0],['local',0],['hih',1]]);
+    assert.equal(data.clients,1);
+    assert.equal(data.broker,true);
+  }
   await peer.publishAsync('vhih/'+uid+'/10001/set','{"state":"ON"}');
   await peer.publishAsync(base+'set','{"state":"ON","brightness":153}');
   await until(()=>messages.some(([key,v])=>key===base+'state'&&v.state==='ON'&&v.brightness===153));
   assert.equal(messages.some(([key,v])=>key.endsWith('/10001/state')&&v.state==='ON'),false);
+  assert.ok(responses.every(r=>!r.attribute||r.attribute.node_id===10003));
+  assert.ok(!messages.some(([key])=>key.includes('10003')));
   await withdraw(output,uid,output.ids);
   await until(()=>messages.some(([key,v])=>key===topic&&v===null));
 });

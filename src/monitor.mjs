@@ -1,7 +1,8 @@
+import {usesMqtt,usesHih} from './outputs/routing.mjs';
 // Only the parent process reads these snapshots. No log files or config keys.
 import {supported} from './outputs/discovery.mjs';
 
-export function createMonitor(mode='hih') {
+export function createMonitor(mode='hih',route=()=>mode) {
   let broker=null;
   function mqtt(ok){
     if(broker===ok)return;
@@ -68,7 +69,9 @@ export function createMonitor(mode='hih') {
     const a=data.attribute;
     const id=a?a.node_id:data.node.id;
     const local=source==='local';
-    const sent=sockets.size>0;
+    const output=route(id);
+    const sent=output==='hih'&&sockets.size>0;
+    if(output!=='hih')return record('module',output==='mqtt'?'Status · MQTT':'Status · Lokal',id,a?.id,a?a.current_value:data.node.state);
     record(source==='module'?'module':local?'system':sent?'in':'hue',source==='module'?(a?'Wert':'Erreichbarkeit'):local?'Lokale Rückmeldung':!sent?'Kein homee-Client':
       source==='sync'?'Abgleich':a?'Wert':'Erreichbarkeit',id,a && a.id,a?a.current_value:data.node.state);
   }
@@ -77,8 +80,8 @@ export function createMonitor(mode='hih') {
     if(issue) problems.push(issue);
     if(changes) problems.push('Hue meldet eine Bestandsänderung. Beim nächsten Start abgleichen.');
     if(hue==='error') problems.push('Der Ereignisabruf wird erneut versucht.');
-    if(mode==='mqtt'&&broker===false)problems.push('MQTT-Broker nicht erreichbar.');
-    if(mode==='hih'&&model && !sockets.size) problems.push('Kein offener homee-WebSocket.');
+    if(usesMqtt(mode)&&broker===false)problems.push('MQTT-Broker nicht erreichbar.');
+    if(usesHih(mode)&&model && !sockets.size) problems.push('Kein offener homee-WebSocket.');
     const devices=[];
     for (const {node,kind,missing,rid,pins} of index.values()) {
       const paused=missing&&['shelly','demo_default'].includes(kind);
@@ -88,7 +91,7 @@ export function createMonitor(mode='hih') {
         problems.push('#'+a.id+' '+node.name+' · kein aktueller Wert');
       if(view==='devices') devices.push({id:node.id,name:node.name,profile:node.profile,kind,rid,pins,
         controls:missing||node.state===2?undefined:model.controls?.get(node.id),
-        mqtt:supported({node,missing},model.controls?.get(node.id)),
+        output:route(node.id),mqtt:supported({node,missing},model.controls?.get(node.id)),
         status:paused?'paused':missing?'missing':node.state===2?'offline':'present',
         attrs:node.attributes.map(a=>({id:a.id,name:a.name,type:a.type,unit:a.unit,instance:a.instance,
           value:a.current_value,target:a.target_value,editable:a.editable,min:a.minimum,max:a.maximum}))});

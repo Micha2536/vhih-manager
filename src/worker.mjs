@@ -1,3 +1,4 @@
+import {usesHih,usesMqtt,routes} from './outputs/routing.mjs';
 import {startMqtt} from './outputs/mqtt.mjs';
 import {checkHomeePorts} from './ports.mjs';
 import HomeeAPI from './homeeAPI.mjs';
@@ -11,7 +12,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 const credentials=init();
 const {config}=credentials;
 const mode=config.output?.mode||'hih';
-const monitor=createMonitor(mode);
+const route=routes(config.output);
+const monitor=createMonitor(mode,route);
 const log=(...args)=>console.log(new Date().toISOString(),'[Manager]',...args);
 let control;
 process.on('message',async ({id,view,command})=>{
@@ -26,17 +28,19 @@ process.on('message',async ({id,view,command})=>{
 process.once('disconnect',()=>process.exit(0));
 
 async function start(){
-  const api=mode==='hih'?new HomeeAPI(config.alias||'HUEBRIDGE',credentials):null;
+  const api=usesHih(mode)?new HomeeAPI(config.alias||'HUEBRIDGE',credentials):null;
   let mqtt;
   function send(value,origin){
-    api?.send(JSON.stringify(value));
-    mqtt?.publish(value.attribute?.node_id??value.node?.id);
+    const id=value.attribute?.node_id??value.node?.id;
+    if(route(id)==='hih')api?.send(JSON.stringify(value));
+    if(route(id)==='mqtt')mqtt?.publish(id);
     monitor.update(value,origin);
   }
   const hue=useHue(config)?await discover({config,send,monitor,log}):null;
   const runtime=combine(hue,config,send,monitor);
   const model=runtime.model;
-  const nodes=model.entries.map(e=>e.node);
+  const nodes=model.entries.map(e=>e.node).filter(n=>route(n.id)==='hih');
+  const hihAttributes=new Set(nodes.flatMap(n=>n.attributes.map(a=>a.id)));
   if(api)await checkHomeePorts();
   hue?.persist();
   monitor.ready(model);
@@ -44,6 +48,7 @@ async function start(){
   if(api){
     api.setNodes(nodes);
     api.on('PUT:attributes',(id,node,target,_parsed,sender)=>{
+      if(!hihAttributes.has(Number(id)))return;
       runtime.command(id,node,target,sender).catch(err=>{
         log('PUT',id,err.message);
         monitor.record('error','Schaltbefehl fehlgeschlagen',undefined,Number(id),null,null,sender);
@@ -57,7 +62,8 @@ async function start(){
       ws.on('error',err=>log('WebSocket',err.message));
     });
     api.start();
-  }else if(mode==='mqtt'){
+  }
+  if(usesMqtt(mode)){
     mqtt=startMqtt({settings:config.output,uid:credentials.identity.uid,runtime,monitor});
   }
   runtime.start();

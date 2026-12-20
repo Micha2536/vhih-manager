@@ -1,3 +1,4 @@
+import {usesHih,usesMqtt,validSelection} from './outputs/routing.mjs';
 import {publicModules,changeDevice,runnable,paired} from './catalog.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -110,27 +111,25 @@ async function api(req,res){
     if(path==='/api/output'){
       if(input?.revision!==(config.revision||0))return error('Einstellungen wurden geändert. Bitte neu laden.',409);
       const {mode,host,port,ids,write}=input;
-      if(!['mqtt','local','hih'].includes(mode))return error('Unbekannter Verbindungsweg');
+      if(!['mqtt','local','hih','parallel'].includes(mode))return error('Unbekannter Verbindungsweg');
       const old=config.output||{mode:'hih'};
-      if(mode==='hih'&&old.mode!=='hih'){
+      if(usesHih(mode)&&!usesHih(old.mode)){
         try{await checkHomeePorts()}catch{return error('homee-Ports sind belegt. Eigene LAN-IP verwenden.',409)}
       }
-      if(mode==='mqtt'){
+      if(usesMqtt(mode)){
         if(!localIp(host)||!Number.isInteger(port)||port<1||port>65535)return error('Lokale Broker-IP und Port prüfen.');
-        if(!Array.isArray(ids)||!ids.length||!Array.isArray(write)||ids.some(id=>!Number.isSafeInteger(id))||
-            new Set(ids).size!==ids.length||write.some(id=>!ids.includes(id)))return error('Mindestens ein kompatibles Gerät auswählen.');
         const snapshot=await workerRequest('devices');
-        if(!snapshot?.ready||ids.some(id=>!snapshot.devices.some(d=>d.id===id&&d.mqtt&&
-          (!write.includes(id)||d.controls?.[1]||old.write?.includes(id)))))
-          return error('Gerät oder Schaltfunktion nicht verfügbar. Bitte Liste aktualisieren.',409);
+        if(!validSelection(input,snapshot,old))
+          return error('Bitte Zuordnung prüfen und mindestens ein kompatibles MQTT-Gerät auswählen.',409);
       }
-      const output=mode==='mqtt'?{mode,host,port,ids,write}:{mode};
+      const output=usesMqtt(mode)?{mode,host,port,ids,write}:{mode};
+      if(mode==='parallel')output.hihIds=input.hihIds;
       const next={...config,output,revision:input.revision+1};
       const wasRunning=wanted;
       await stop();
       try{
-        if(old.mode==='mqtt'){
-          const same=mode==='mqtt'&&host===old.host&&port===old.port;
+        if(usesMqtt(old.mode)){
+          const same=usesMqtt(mode)&&host===old.host&&port===old.port;
           await withdraw(old,identity.uid,old.ids.filter(id=>!same||!ids.includes(id)));
         }
         save(next);
