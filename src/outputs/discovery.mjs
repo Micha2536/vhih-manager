@@ -19,7 +19,7 @@ export function discovery(row,c,uid,writable){
   const commandTopic=c?.[1]&&writable?base+'/set':null;
   const config={device:{identifiers:[id],name:node.name,manufacturer:'vHiH Manager',model:kind},
     origin:{name:'vHiH Manager'},state_topic:base+'/state',components};
-  const state={};
+  const state={},commands=[];
   if(c?.[1]){
     const modes=[];
     const lamp={platform:'light',name:'Licht',unique_id:id+'_light',schema:'json',
@@ -44,8 +44,21 @@ export function discovery(row,c,uid,writable){
     }
     if(kind==='shelly'){
       delete components.licht;
-      components.schalter={platform:'switch',name:'Schalter',unique_id:id+'_switch',
-        value_template:'{{ value_json.state }}',command_topic:commandTopic||base+'/readonly'};
+      const switches=node.attributes.filter(a=>a.type===1);
+      for(const a of switches){
+        const instance=a.instance;
+        const key=instance?'a'+a.id:'state';
+        const suffix=instance?'_'+a.id:'';
+        const topic=instance?base+'/set/'+a.id:base+'/set';
+        const control=instance?c['1:'+instance]:c[1];
+        state[key]=control.value?'ON':'OFF';
+        components['schalter'+suffix]={platform:'switch',
+          name:switches.length>1?'Kanal '+control.channel:'Schalter',unique_id:id+'_switch'+suffix,
+          value_template:'{{ value_json.'+key+' }}',command_topic:writable?topic:base+'/readonly'+suffix};
+        if(writable)commands.push({topic,instance});
+      }
+    }else if(commandTopic){
+      commands.push({topic:commandTopic,instance:0});
     }
   }
   for(const a of node.attributes){
@@ -58,7 +71,7 @@ export function discovery(row,c,uid,writable){
     if(a.current_value!=null)state[key]=a.type===25?(a.current_value?'ON':'OFF'):
       a.type===11?Number(Math.pow(10,(a.current_value-1)/10000).toFixed(2)):a.current_value;
   }
-  return {configTopic,config,state,commandTopic};
+  return {configTopic,config,state,commandTopic,commands};
 }
 
 export function decode(payload,c,kind){

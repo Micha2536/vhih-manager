@@ -3,6 +3,7 @@ import Attribute from '../attribute.mjs';
 import shelly from './shelly/index.mjs';
 import demo from './demo_default/index.mjs';
 
+const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
 const providers=[shelly,demo];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
@@ -22,7 +23,15 @@ export function combine(hue,config,send,monitor){
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
       entries.push(row);
       const values={};
+      let tail=Promise.resolve(),pending=0;
       const ctx={device,busy:false,
+        enqueue(fn){
+          if(pending>=20)return Promise.reject(Error('Gerät beschäftigt'));
+          pending++;
+          const task=tail.then(fn).finally(()=>pending--);
+          tail=task.catch(()=>{});
+          return task;
+        },
         online(ok){
           const state=ok?1:2;
           if(node.state===state)return;
@@ -33,7 +42,8 @@ export function combine(hue,config,send,monitor){
         emit(type,value,instance=0){
           const a=node.attributes.find(x=>x.type===type&&x.instance===instance);
           if(!a||!Number.isFinite(value)||value<a.minimum||value>a.maximum)return;
-          if(values[type])values[type].value=value;
+          const control=values[keyOf(type,instance)];
+          if(control)control.value=value;
           if(a.current_value===value)return;
           a.last_value=a.current_value;
           a.target_value=a.current_value=value;
@@ -42,7 +52,7 @@ export function combine(hue,config,send,monitor){
         }
       };
       for(const field of def.attributes){
-        const aid=id*10+(field.slot??(node.attributes.length+1));
+        const aid=field.aid??(id*10+node.attributes.length+1);
         if(!field.type||attrIds.has(aid))throw Error('Attributkonflikt '+aid);
         attrIds.add(aid);
         const instance=field.instance??node.attributes.filter(a=>a.type===field.type).length;
@@ -51,18 +61,20 @@ export function combine(hue,config,send,monitor){
         a.name=field.name;
         node.attributes.push(a);
         if(!a.editable)continue;
-        values[a.type]={min:0,max:a.maximum,value:v};
-        const execute=async(value,sender)=>{
+        const key=keyOf(a.type,instance);
+        values[key]={min:0,max:a.maximum,value:v};
+        if(field.channel!==undefined)values[key].channel=field.channel;
+        const execute=(value,sender)=>ctx.enqueue(async()=>{
           if(!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');
           if(!Number.isInteger(value)||value<0||value>a.maximum)throw Error('Ungültiger Wert');
           ctx.busy=true;
           try{
-            await provider.handleCommand({...ctx,attribute:a,value});
+            await provider.handleCommand({...ctx,attribute:a,channel:field.channel,value});
             monitor.record('module','Befehl · '+device.module,id,aid,value,a.type,sender);
           }finally{ctx.busy=false}
-        };
+        });
         routes.set(aid,{id,execute});
-        targets.set(rid+'|'+a.type,{id,execute});
+        targets.set(rid+'|'+key,{id,execute});
       }
       if(device.enabled){
         controls.set(id,values);
@@ -83,7 +95,7 @@ export function combine(hue,config,send,monitor){
       return route.execute(Number(target),sender);
     },
     async control(input){
-      const route=targets.get(input.rid+'|'+input.type);
+      const route=targets.get(input.rid+'|'+keyOf(input.type,input.instance));
       if(!route&&hue)return hue.control(input);
       if(!route||route.id!==input.nodeId)return {status:409,error:'Gerät nicht verfügbar'};
       try{await route.execute(input.value,input.sender||'Panel');return {ok:true}}

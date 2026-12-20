@@ -66,12 +66,12 @@
 #deviceEditor{width:min(540px,94vw);max-height:92dvh;overflow:auto}
 #newDevice>*{min-width:0}
 #newDevice select{min-width:0;max-width:100%}
-.scanButtons,#readings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.scanButtons,.readings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #probeInfo{font-size:14px;color:#535d79;margin:0 0 12px;overflow-wrap:anywhere}
-#readings label{display:flex;gap:7px;align-items:center;font-size:13px;font-weight:500}
-#readings input[type=checkbox]{appearance:auto;width:17px;height:17px;accent-color:var(--purple);margin:0;flex:none}
-#readings input:before,#readings input:after{display:none}
-#readings label:has(:disabled){opacity:.54}
+.readings label{display:flex;gap:7px;align-items:center;font-size:13px;font-weight:500}
+.readings input[type=checkbox]{appearance:auto;width:17px;height:17px;accent-color:var(--purple);margin:0;flex:none}
+.readings input:before,.readings input:after{display:none}
+.readings label:has(:disabled){opacity:.54}
 #manualList .badge{display:inline-block;margin-top:7px}
 #manualList .actions{display:flex;flex-wrap:wrap;gap:8px}
 #manualList .offline{background:#ffefd9;color:#964200}
@@ -79,5 +79,12 @@
  #deviceEditor{padding:18px}
  #manualList .row{flex-direction:column;align-items:flex-start;gap:10px}
  .scanButtons button,#manualList button{padding:0 9px;font-size:13px}
- #readings{grid-template-columns:1fr}
+ .readings{grid-template-columns:1fr}
 }
+
+.channelGroup{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-top:8px;font-size:14px}
+.channelGroup .moduleTop{margin:0}
+.channelGroup .readings{margin-top:10px}
+#shellyFields .addressGrid{grid-template-columns:1.6fr 1fr}
+.lamp-controls label.channelToggle{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:600}
+.lamp-controls .channelToggle input{width:45px;height:26px}

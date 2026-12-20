@@ -112,10 +112,12 @@ async function api(req,res){
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if(busy)return error('Aktion läuft bereits',409);
   if(path==='/api/control'){
-    const {nodeId,rid,type,value}=input||{};
+    const {nodeId,rid,type,value,instance=0}=input||{};
+    if(!Number.isInteger(instance)||instance<0||instance>15||
+      (instance&&!(type===1&&rid==='shelly-'+nodeId)))return error('Ungültiger Kanal');
     if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||![1,2,23,42].includes(type)||!Number.isInteger(value))
       return error('Ungültiger Gerätebefehl');
-    const result=await workerRequest('control',{nodeId,rid,type,value});
+    const result=await workerRequest('control',{nodeId,rid,type,value,instance});
     if(!result)return error('Keine Antwort vom Bridge-Dienst.',503);
     return result.ok?json({ok:true}):error(result.error,result.status);
   }

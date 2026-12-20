@@ -21,9 +21,9 @@ export function startMqtt({settings,uid,runtime,monitor,client=connect(options(s
       await client.publishAsync(d.configTopic,JSON.stringify(d.config),{retain:true,qos:1});
       if(!client.connected)return;
       announced.add(id);
-      if(d.commandTopic){
-        routes.set(d.commandTopic,row);
-        client.subscribe(d.commandTopic,err=>{if(err)monitor.record('error','MQTT-Abonnement fehlgeschlagen',id)});
+      for(const {topic,instance} of d.commands){
+        routes.set(topic,{row,instance});
+        client.subscribe(topic,err=>{if(err)monitor.record('error','MQTT-Abonnement fehlgeschlagen',id)});
       }
     }
     if(row.node.state!==2)client.publish(d.config.state_topic,JSON.stringify(d.state),{retain:false});
@@ -35,7 +35,7 @@ export function startMqtt({settings,uid,runtime,monitor,client=connect(options(s
   client.on('error',()=>monitor.mqtt(false));
   client.on('close',()=>{announced.clear();routes.clear();monitor.mqtt(false)});
   client.on('message',(topic,payload,packet)=>{
-    const row=routes.get(topic);
+    const {row,instance}=routes.get(topic)||{};
     if(!row||packet.retain||row.missing||row.node.state===2)return;
     const nodeId=row.node.id;
     if((pending.get(nodeId)?.count||0)>=16)return;
@@ -48,7 +48,7 @@ export function startMqtt({settings,uid,runtime,monitor,client=connect(options(s
     queue.tail=queue.tail.then(async()=>{
       if(!client.connected||row.node.state===2)return;
       const [type]=Object.keys(values);
-      const result=await runtime.control({nodeId,rid:row.rid,type:Number(type),value:values[type],values,sender:'MQTT'});
+      const result=await runtime.control({nodeId,rid:row.rid,type:Number(type),value:values[type],instance,values,sender:'MQTT'});
       if(!result.ok)throw Error();
       monitor.record('module','MQTT-Befehl angenommen',nodeId);
     }).catch(()=>monitor.record('error','MQTT-Befehl fehlgeschlagen',nodeId))

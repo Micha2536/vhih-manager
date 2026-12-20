@@ -52,3 +52,77 @@ test('Alpha-2-Messwerte behalten ID und Instanz bei Änderung der Auswahl',()=>{
   assert.throws(()=>changeDevice(cfg,{...edit,fields:['invalid']}));
   assert.throws(()=>changeDevice({...cfg,output:{mode:'hih'}},edit));
 });
+
+import {discovery} from '../src/outputs/discovery.mjs';
+import {startMqtt} from '../src/outputs/mqtt.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
+
+test('Ein Shelly mit zwei Ausgängen, unabhängigen HiH-, Panel- und MQTT-Befehlen und Messwerten',async t=>{
+  const channels=[0,1].map(channel=>({channel,fields:['pwr_in','eng_in']}));
+  const cfg=changeDevice({},{action:'add',module:'shelly',name:'Doppel',ip,channels});
+  const monitor={record(){},mqtt(){}};
+  const runtime=combine(null,cfg,()=>{},monitor);
+  assert.equal(runtime.model.entries.length,1);
+  const [row]=runtime.model.entries;
+  const {node}=row;
+  const attrs=type=>node.attributes.filter(a=>a.type===type);
+  for(const type of [1,267,4])assert.deepEqual(attrs(type).map(a=>a.instance),[0,1]);
+  assert.equal(new Set(node.attributes.map(a=>a.id)).size,6);
+  const calls=[],on=[false,false];
+  t.mock.method(globalThis,'fetch',async(_,options)=>{
+    const {method,params}=JSON.parse(options.body);
+    if(method==='Switch.Set'){
+      calls.push(params.id);
+      on[params.id]=params.on;
+      return Response.json({result:{}});
+    }
+    assert.equal(method,'Shelly.GetStatus');
+    return Response.json({result:Object.fromEntries(on.map((output,i)=>['switch:'+i,
+      {output,apower:10+i,aenergy:{total:42+i}}]))});
+  });
+  node.state=1;
+  await Promise.all(attrs(1).map(a=>runtime.command(a.id,node.id,1)));
+  assert.deepEqual(calls,[0,1]);
+  assert.deepEqual(attrs(267).map(a=>a.current_value),[10,11]);
+  assert.deepEqual(attrs(4).map(a=>a.current_value),[42,43]);
+  const panel={nodeId:node.id,rid:row.rid,type:1,value:0,instance:0};
+  assert.ok((await runtime.control(panel)).ok);
+  assert.equal((await runtime.control({...panel,instance:2})).status,409);
+  assert.deepEqual(on,[false,true]);
+  const d=discovery(row,runtime.model.controls.get(node.id),'test',true);
+  assert.equal(d.commands.length,2);
+  assert.equal(d.state.state,'OFF');
+  assert.equal(d.state['a'+attrs(1)[1].id],'ON');
+  const topics=[];
+  const client=Object.assign(new EventEmitter(),{connected:true,publishAsync:async()=>{},
+    subscribe:topic=>topics.push(topic),publish(){},end(){}});
+  const mqtt=startMqtt({settings:{ids:[node.id],write:[node.id]},uid:'test',runtime,monitor,client});
+  t.after(()=>mqtt.stop());
+  client.emit('connect');
+  await delay(5);
+  assert.deepEqual(topics,d.commands.map(c=>c.topic));
+  client.emit('message',topics[1],Buffer.from('OFF'),{retain:false});
+  await delay(10);
+  assert.deepEqual(calls,[0,1,0,1]);
+  assert.deepEqual(on,[false,false]);
+  const edited=changeDevice(cfg,{action:'edit',module:'shelly',name:'Doppel',id:node.id,ip,
+    channels:[channels[1],{channel:0,fields:['pwr_in','pwr_out','eng_in']}]});
+  const newer=combine(null,edited,()=>{},monitor).model.entries[0].node.attributes;
+  for(const a of node.attributes)assert.equal(newer.find(b=>b.id===a.id).instance,a.instance);
+  assert.equal(newer.find(a=>a.name.includes('Einspeisung')).instance,2);
+});
+
+test('Alpha-3-Einträge nur bestätigt zusammenführen und entfernte IDs reservieren',()=>{
+  const devices=[1,0].map((channel,i)=>({channel,id:10000+i,name:'Alt'+i,ip,module:'shelly',enabled:true}));
+  const cfg={devices,output:{mode:'parallel',ids:[10001],write:[10001],hihIds:[10000]}};
+  const input={...devices[0],action:'edit',channels:[{channel:0},{channel:1}]};
+  assert.throws(()=>changeDevice(cfg,input));
+  assert.throws(()=>changeDevice(cfg,{...input,mergeIds:[10001],channels:[{channel:1}]}));
+  const result=changeDevice(cfg,{...input,mergeIds:[10001]});
+  assert.equal(result.devices.length,1);
+  assert.deepEqual(result.output.ids,[]);
+  assert.deepEqual(result.output.write,[]);
+  assert.deepEqual(result.devices[0].channels.map(c=>c.channel),[1,0]);
+  assert.equal(changeDevice(result,{action:'add',name:'Test',module:'demo_default'}).devices[1].id,10002);
+  assert.equal(cfg.devices.length,2);
+});

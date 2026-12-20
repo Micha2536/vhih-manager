@@ -68,7 +68,9 @@ function status(s){
 function deviceControls(card,d){
   const c=d.controls||{};
   const types=[1,2,42,23].filter(t=>c[t]);
-  const signature=JSON.stringify([d.rid,d.name,...types.map(t=>[t,c[t].min,c[t].max])]);
+  const switches=d.kind==='shelly'?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
+  const multi=switches.length>1;
+  const signature=JSON.stringify([d.rid,d.name,switches.map(k=>[k,c[k].channel]),...types.map(t=>[t,c[t].min,c[t].max])]);
   if(card.signature!==signature){
     card.signature=signature;
     const toolbar=field('div','','lamp-controls');
@@ -77,16 +79,16 @@ function deviceControls(card,d){
     const inputs=[];
     const toggle=field('span','','value');
     const render=()=>{
-      for(const {input,type,display} of inputs){
+      for(const {input,type,key,display} of inputs){
         if(input.editing)continue;
-        const v=card.device.controls[type].value;
+        const v=card.device.controls[key].value;
         if(type===1)input.checked=!!v;
         else if(type===23)input.value=value({type,value:v??0xffffff});
         else input.value=v??(Number(input.min)+Number(input.max))/2;
         display(v);
       }
     };
-    async function submit(type,v){
+    async function submit(type,v,instance){
       if(card.signature!==signature||card.pending)return;
       const nodeId=d.id,rid=d.rid;
       card.pending=true;
@@ -98,7 +100,7 @@ function deviceControls(card,d){
         if(type===23&&!v)throw Error('Für Schwarz bitte ausschalten.');
         const response=await fetch('/api/control',{method:'POST',redirect:'error',
           headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},
-          body:JSON.stringify({nodeId,rid,type,value:v})});
+          body:JSON.stringify({nodeId,rid,type,value:v,instance})});
         const result=await response.json();
         if(!response.ok||!result.ok)throw Error(result.error||'Befehl fehlgeschlagen');
         accepted=true;
@@ -117,17 +119,25 @@ function deviceControls(card,d){
         setTimeout(()=>{if(active==='devices')load()},450);
       }
     }
-    for(const type of types){
+    if(multi)toggle.textContent=switches.length+' Kanäle';
+    for(const key of multi?switches:types){
+      const [type,instance=0]=String(key).split(':').map(Number);
       const input=field('input');
       input.setAttribute('aria-label',d.name+' · '+labels[type]);
       const output=field('b');
       const display=v=>{output.textContent=v==null?'–':type===42?Math.round(1000000/v)+' K':value({type,value:v})};
-      inputs.push({type,input,display});
+      inputs.push({type,key,input,display});
       if(type===1){
         input.type='checkbox';
         input.setAttribute('role','switch');
         input.onclick=e=>e.stopPropagation();
-        toggle.append(input);
+        if(multi){
+          const name='Kanal '+c[key].channel;
+          const label=field('label',name,'channelToggle');
+          input.setAttribute('aria-label',d.name+' · '+name);
+          label.append(input);
+          toolbar.append(label);
+        }else toggle.append(input);
       }else{
         const label=field('label','','lamp-'+type);
         const title=field('span',labels[type]);
@@ -143,12 +153,12 @@ function deviceControls(card,d){
       input.onpointerdown=()=>{if(input.type==='range')input.editing=true};
       input.onpointercancel=()=>{input.editing=false};
       input.onpointerup=()=>{input.editing=false};
-      input.onchange=()=>{input.editing=false;submit(type,read())};
+      input.onchange=()=>{input.editing=false;submit(type,read(),instance)};
       input.onblur=()=>{if(input.editing){input.editing=false;if(!card.pending&&card.signature===signature)render()}};
     }
     card.ui={toolbar,note,toggle,render};
     card.children[1].replaceChildren(toolbar);
-    if(toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
+    if(!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
     card.children[1].hidden=!toolbar.children.length;
   }
   card.device=d;

@@ -13,7 +13,38 @@
     b.onclick=fn;
     return b;
   }
-  const meters=[...$('readings').querySelectorAll('input')];
+  const meterNames={pwr_in:'Bezug (W)',pwr_out:'Einspeisung (W)',eng_in:'Verbrauch (Wh)',eng_out:'Erzeugung (Wh)'};
+  const parts=d=>d.channels||[{channel:d.channel,fields:d.fields||(d.meters?Object.keys(meterNames):[])}];
+  const siblings=d=>config.modules.find(m=>m.id==='shelly').devices.filter(x=>x.id!==d.id&&x.ip===d.ip);
+  let selected;
+  function channelList(){
+    const tokens=channel.value.split(',').map(x=>x.trim());
+    if(tokens.some(x=>!/^([0-9]|1[0-5])$/.test(x))||new Set(tokens).size!==tokens.length)return [];
+    return tokens.map(Number);
+  }
+  function drawChannels(){
+    const rows=$('channelRows');
+    rows.replaceChildren();
+    for(const n of channelList()){
+      const found=probe?.channels.find(c=>c.channel===n);
+      const group=el('div',null,'channelGroup');
+      const heading=el('div',null,'moduleTop');
+      heading.append(el('strong','Kanal '+n),el('span',found?(found.on?'Ein':'Aus'):'Manuell',found?.on?'badge ready':'badge'));
+      const readings=el('div',null,'readings');
+      const chosen=selected[n]??=[];
+      for(const [key,name] of Object.entries(meterNames)){
+        if(found&&!found.fields.includes(key))continue;
+        const label=el('label'), box=el('input');
+        box.type='checkbox';box.value=key;box.checked=chosen.includes(key);
+        box.onchange=()=>{selected[n]=[...readings.querySelectorAll(':checked')].map(b=>b.value)};
+        label.append(box,name);
+        readings.append(label);
+      }
+      group.append(heading);
+      if(readings.children.length)group.append(readings);
+      rows.append(group);
+    }
+  }
   const choices={local:'Nur lokal',hih:'homee in homee',mqtt:'MQTT Discovery'};
   const routeOf=id=>config.output.ids?.includes(id)?'mqtt':
     config.output.mode==='hih'||config.output.hihIds?.includes(id)?'hih':'local';
@@ -23,26 +54,12 @@
     sequence++;
     checking=false;
     probe=null;
-    $('channelLabel').hidden=true;
-    channel.parentElement.hidden=false;
     channel.disabled=input('module').value!=='shelly';
-    for(const box of meters)box.disabled=false;
-    $('probeInfo').textContent='IP eingeben oder im LAN suchen. Kanal 0 ist der erste Schalter.';
+    channel.readOnly=false;
+    drawChannels();
+    $('probeInfo').textContent='Eine IP pro Gerät. Mehrere Kanäle mit Komma trennen, z. B. 0, 1.';
   }
-  function showChannel(){
-    const current=probe.channels.find(c=>c.channel===Number($('channels').value));
-    channel.value=current.channel;
-    for(const box of meters){
-      box.disabled=!current.fields.includes(box.value);
-      if(box.disabled)box.checked=false;
-    }
-    $('probeInfo').textContent=probe.model+' · Kanal '+current.channel+' · '+(current.on?'Ein':'Aus')+
-      (current.fields.length?' · Messwerte auswählbar':' · Keine Messwerte');
-    if(!input('name').value||input('name').value===autoName){
-      autoName=probe.name.slice(0,48)+(probe.channels.length>1?' · Kanal '+current.channel:'');
-      input('name').value=autoName;
-    }
-  }
+  channel.oninput=drawChannels;
   async function lookup(scan){
     resetProbe();
     const ticket=sequence;
@@ -67,19 +84,21 @@
       }
       if(!data.channels.length)throw Error('Keine unterstützten Schaltkanäle gefunden.');
       probe=data;
-      const select=$('channels');
-      select.replaceChildren(...data.channels.map(c=>new Option(String(c.channel),String(c.channel))));
-      if(data.channels.some(c=>c.channel===channel.valueAsNumber))select.value=channel.value;
-      $('channelLabel').hidden=false;
-      channel.parentElement.hidden=channel.disabled=true;
-      showChannel();
+      channel.value=data.channels.map(c=>c.channel).join(', ');
+      channel.readOnly=true;
+      for(const c of data.channels)selected[c.channel]=(selected[c.channel]||[]).filter(k=>c.fields.includes(k));
+      drawChannels();
+      note.textContent=data.model+' · Alle Schaltkanäle in einem Gerät';
+      if(!input('name').value||input('name').value===autoName){
+        autoName=data.name;
+        input('name').value=autoName;
+      }
     }catch(error){if(ticket===sequence)note.textContent=error.message||'Abfrage fehlgeschlagen.'}
     finally{if(ticket===sequence){checking=false;$('formError').textContent=''}}
   }
   $('found').onchange=e=>{if(e.target.value){ip.value=e.target.value;lookup(false)}};
   $('scan').onclick=()=>lookup(true);
   $('probe').onclick=()=>lookup(false);
-  $('channels').onchange=showChannel;
   ip.oninput=()=>{$('found').value='';resetProbe()};
   editor.onclose=()=>{sequence++};
   route.onchange=()=>$('writeOption').hidden=route.value!=='mqtt';
@@ -103,8 +122,9 @@
     input('module').disabled=!!device;
     input('name').value=device?.name||'';
     ip.value=device?.ip||'';
-    channel.value=device?.channel??0;
-    for(const box of meters)box.checked=device?.fields?.includes(box.value)??!!device?.meters;
+    const existing=device?.ip?[device,...siblings(device)].flatMap(parts):[];
+    selected=Object.fromEntries(existing.map(c=>[c.channel,c.fields]));
+    channel.value=existing.length?existing.map(c=>c.channel).join(', '):'0';
     const mode=config.output.mode;
     const options=mode==='parallel'?['local','hih','mqtt']:mode==='mqtt'?['local','mqtt']:[mode];
     route.replaceChildren(...options.map(key=>new Option(choices[key],key)));
@@ -150,15 +170,31 @@
       return;
     }
     const payload={action:editing?'edit':'add',id:editing?.id,revision:Number(editor.dataset.revision),
-      module:input('module').value,name:input('name').value,ip:ip.value.trim(),channel:channel.valueAsNumber,
-      route:route.value,write:input('allow').checked,fields:meters.filter(b=>b.checked&&!b.disabled).map(b=>b.value)};
+      module:input('module').value,name:input('name').value,ip:ip.value.trim(),
+      route:route.value,write:input('allow').checked};
+    if(payload.module==='shelly'){
+      const list=channelList();
+      if(!list.length){
+        $('formError').textContent='Kanäle 0 bis 15 mit Komma trennen und jeden nur einmal angeben.';
+        return;
+      }
+      payload.channels=list.map(n=>({channel:n,fields:selected[n]||[]}));
+    }
     const warnings=[];
     if(editing){
       if(originalRoute!==payload.route)warnings.push((originalRoute==='mqtt'?'Die MQTT-Anmeldung wird entfernt. ':'')+'homee übernimmt IDs und Automationen beim Wechsel nicht automatisch.');
-      if(editing.ip&&(editing.ip!==payload.ip||editing.channel!==payload.channel))
-        warnings.push('Bisherige Befehle für #'+editing.id+' gehen an den neuen Anschluss.');
-      if(meters.some(b=>(editing.fields?.includes(b.value)||editing.meters)&&!payload.fields.includes(b.value)))
-        warnings.push('Bisherige Messwerte entfallen. Bitte Automationen prüfen.');
+      if(editing.ip){
+        if(editing.ip!==payload.ip)warnings.push('Befehle für #'+editing.id+' gehen an die neue IP.');
+        const others=editing.ip===payload.ip?siblings(editing):[];
+        if(others.length){
+          payload.mergeIds=others.map(d=>d.id);
+          warnings.push('Einträge '+others.map(d=>'#'+d.id).join(', ')+' unter #'+editing.id+' zusammenführen? Der gewählte Übertragungsweg und Aktivierungsstatus gelten für alle Kanäle. Die anderen Geräte-IDs entfallen, ihre MQTT-Anmeldungen werden entfernt. homee-Automationen müssen geprüft werden.');
+        }
+        if([editing,...others].flatMap(parts).some(c=>{
+          const next=payload.channels.find(x=>x.channel===c.channel);
+          return !next||c.fields.some(k=>!next.fields.includes(k));
+        }))warnings.push('Kanäle oder Messwerte entfallen. Bitte Automationen prüfen.');
+      }
     }
     if(warnings.length&&!await ask('Änderungen übernehmen?',warnings.join(' '),'Übernehmen'))return;
     change(payload);
@@ -203,7 +239,7 @@
       for(const device of m.devices){
         const row=el('div',null,'row');
         const info=el('div');
-        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · Kanal '+device.channel:'')+' · '+choices[routeOf(device.id)]));
+        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+' · '+choices[routeOf(device.id)]));
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
         if(!device.ip)badge.dataset.virtual='1';

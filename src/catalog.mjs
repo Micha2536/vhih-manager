@@ -1,3 +1,4 @@
+import {channelsOf,meterInstances} from './modules/shelly/channels.mjs';
 import {usesMqtt} from './outputs/routing.mjs';
 import {localIp} from './storage.mjs';
 
@@ -35,16 +36,40 @@ export function changeDevice(cfg,input){
       throw Error('Modul und Gerätenamen prüfen.');
     if(!edit&&devices.length>=500)throw Error('Gerätelimit erreicht.');
     if(devices.some(d=>d!==current&&d.name.toLowerCase()===name.toLowerCase()))throw Error('Dieser Name ist bereits vergeben.');
-    const device=current||{module,id:Math.max(9999,...devices.map(d=>d.id))+1,enabled:true};
+    const device=current||{module,id:Math.max(cfg.lastDeviceId||9999,...devices.map(d=>d.id))+1,enabled:true};
     device.name=name;
     if(module==='shelly'){
-      const {ip,channel}=input;
-      if(!localIp(ip)||!Number.isInteger(channel)||channel<0||channel>15)throw Error('Private IPv4-Adresse und Kanal 0 bis 15 angeben.');
-      if(devices.some(d=>d!==current&&d.ip===ip&&d.channel===channel))throw Error('Dieser Shelly-Kanal ist schon angelegt.');
-      const allowed=['pwr_in','pwr_out','eng_in','eng_out'];
-      const fields=input.fields??(input.meters?allowed:[]);
-      if(!Array.isArray(fields)||fields.some(k=>!allowed.includes(k)))throw Error('Unbekannter Messwert.');
-      Object.assign(device,{ip,channel,fields:[...new Set(fields)]});
+      const {ip}=input;
+      if(!localIp(ip))throw Error('Private IPv4-Adresse angeben.');
+      const channels=channelsOf(input);
+      const others=devices.filter(d=>d!==device&&d.module==='shelly'&&d.ip===ip);
+      if(others.length){
+        if(!edit||current.ip!==ip||!Array.isArray(input.mergeIds)||
+          !others.every(d=>input.mergeIds.includes(d.id)))
+          throw Error('Dieser Shelly ist bereits angelegt. Bitte die Kanäle unter Bearbeiten ergänzen.');
+        const removed=others.map(d=>d.id);
+        for(const other of others){
+          for(const c of channelsOf(other)){
+            if(!channels.some(k=>k.channel===c.channel))throw Error('Beim Zusammenführen müssen alle bisherigen Kanäle enthalten sein.');
+          }
+        }
+        cfg={...cfg,lastDeviceId:Math.max(cfg.lastDeviceId||0,...removed)};
+        if(cfg.output){
+          cfg.output=structuredClone(cfg.output);
+          for(const key of ['ids','write','hihIds'])
+            if(cfg.output[key])cfg.output[key]=cfg.output[key].filter(id=>!removed.includes(id));
+        }
+        for(const other of others)devices.splice(devices.indexOf(other),1);
+      }
+      if(edit){
+        const primary=channelsOf(device)[0].channel;
+        const index=channels.findIndex(c=>c.channel===primary);
+        if(index<0)throw Error('Der ursprüngliche Kanal '+primary+' muss für seine IDs erhalten bleiben.');
+        channels.unshift(...channels.splice(index,1));
+      }
+      Object.assign(device,{ip,channels,meterInstances:meterInstances(channels,current)});
+      delete device.channel;
+      delete device.fields;
       delete device.meters;
     }
     if(!edit)devices.push(device);

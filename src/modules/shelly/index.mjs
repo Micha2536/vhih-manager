@@ -1,3 +1,4 @@
+import {channelsOf,instanceOf,meterInstances} from './channels.mjs';
 import {buildNodes} from './definitions.mjs';
 import {localIp} from '../../storage.mjs';
 
@@ -15,45 +16,54 @@ export async function rpc({ip,channel},method,params={}){
   return data.result;
 }
 async function refresh({device,emit,online}){
-  const state=await rpc(device,'Switch.GetStatus');
-  if(typeof state.output!=='boolean')throw Error('Kein Schalter');
-  emit(1,Number(state.output));
-  if(!device.meters&&!device.fields?.length)return online(true);
-  if(Number.isFinite(state.apower)){
-    emit(267,Math.max(0,state.apower),0);
-    emit(267,Math.max(0,-state.apower),1);
+  const states=await rpc({ip:device.ip},'Shelly.GetStatus');
+  const channels=channelsOf(device);
+  if(channels.some(c=>typeof states['switch:'+c.channel]?.output!=='boolean'))throw Error('Schaltkanal fehlt');
+  const meters=device.meterInstances||meterInstances(channels,device);
+  for(const {channel,fields} of channels){
+    const state=states['switch:'+channel];
+    const instance=instanceOf(channels[0].channel,channel);
+    emit(1,Number(state.output),instance);
+    const readings={pwr_in:Math.max(0,state.apower),pwr_out:Math.max(0,-state.apower),
+      eng_in:state.aenergy?.total,eng_out:state.ret_aenergy?.total};
+    for(const key of fields)emit(key.startsWith('pwr_')?267:4,readings[key],meters[channel+':'+key]);
   }
-  emit(4,state.aenergy?.total,0);
-  emit(4,state.ret_aenergy?.total,1);
   online(true);
 }
 export default {
   id:'shelly',
   discover(devices){
     return devices.map(device=>{
-      // Alpha 1/2 assigned IDs in this fixed order. Filter only after
-      // assigning the slots and instances so later fields never move.
-      const dev={...device,switchIds:[device.channel],includePower:true,includeEnergy:true};
+      const channels=channelsOf(device);
+      const meters=device.meterInstances||meterInstances(channels,device);
+      const dev={...device,switchIds:channels.map(c=>c.channel),includePower:true,includeEnergy:true};
       const [node]=buildNodes({shelly:{devices:[dev]}});
       const names=['Ein/Aus','Leistungsaufnahme','Einspeisung','Verbrauch','Erzeugung'];
-      const attributes=node.attributes.map((a,i)=>({...a,type:types[a.attrTypeKey],name:names[i],
-        slot:i+1,instance:i>0?(i-1)%2:0
-      })).filter(a=>a.slot===1||(device.fields?device.fields.includes(a.deviceRef.type):device.meters));
+      const attributes=node.attributes.map((a,i)=>{
+        const channel=a.deviceRef.id,slot=i%5;
+        const index=instanceOf(channels[0].channel,channel);
+        // Keep the original block of ten IDs. Additional channels use a
+        // separate range, independent of order and selected measurements.
+        const aid=(index===0?device.id*10:1000000+device.id*100+index*5)+slot+1;
+        const name=(channels.length>1?'Kanal '+channel+' · ':'')+names[slot];
+        return {...a,type:types[a.attrTypeKey],name,aid,channel,
+          instance:slot===0?index:meters[channel+':'+a.deviceRef.type]};
+      }).filter(a=>a.type===1||channels.find(c=>c.channel===a.channel).fields.includes(a.deviceRef.type));
       return {device,profile:13,attributes};
     });
   },
   start(ctx){
     const poll=async()=>{
-      if(!ctx.busy){
+      await ctx.enqueue(async()=>{
         ctx.busy=true;
         try{await refresh(ctx)}catch{ctx.online(false)}finally{ctx.busy=false}
-      }
+      }).catch(()=>{});
       setTimeout(poll,10000);
     };
     poll();
   },
   async handleCommand(ctx){
-    await rpc(ctx.device,'Switch.Set',{on:Boolean(ctx.value)});
+    await rpc({ip:ctx.device.ip,channel:ctx.channel},'Switch.Set',{on:Boolean(ctx.value)});
     await refresh(ctx);
   }
 };
