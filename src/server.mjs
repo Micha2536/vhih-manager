@@ -16,7 +16,7 @@ const port=Number(process.env.PANEL_PORT||8100);
 let searching;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
-const files={'/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
+const files={'/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
   '/panel.css':'text/css','/monitor.css':'text/css','/bridge.svg':'image/svg+xml'};
 const basic='Basic '+Buffer.from('admin:'+creds.admin).toString('base64');
 
@@ -113,10 +113,11 @@ async function api(req,res){
   if(busy)return error('Aktion läuft bereits',409);
   if(path==='/api/control'){
     const {nodeId,rid,type,value,instance=0}=input||{};
-    if(!Number.isInteger(instance)||instance<0||instance>15||
-      (instance&&!(type===1&&rid==='shelly-'+nodeId)))return error('Ungültiger Kanal');
-    if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||![1,2,23,42].includes(type)||!Number.isInteger(value))
+    if(!Number.isInteger(instance)||instance<0||instance>999||
+      (instance&&!(type===1&&['shelly-'+nodeId,'mqtt-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
+    if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||![1,2,23,42,15,135].includes(type)||!Number.isInteger(value))
       return error('Ungültiger Gerätebefehl');
+    if([15,135].includes(type)&&!['motionblinds-'+nodeId,'velux-'+nodeId].includes(rid))return error('Ungültiger Antrieb');
     const result=await workerRequest('control',{nodeId,rid,type,value,instance});
     if(!result)return error('Keine Antwort vom Bridge-Dienst.',503);
     return result.ok?json({ok:true}):error(result.error,result.status);

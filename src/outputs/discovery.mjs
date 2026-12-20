@@ -1,13 +1,14 @@
 // Device discovery in the style of SHB Server. An independent publisher ID
 // keeps the manager's entities separate from devices already exported by SHB.
 const sensors={
+  7:['Luftfeuchte','humidity','%'],195:['Spannung','voltage','V'],
   5:['Temperatur','temperature','°C'],8:['Batterie','battery','%'],
   25:['Bewegung','motion'],11:['Beleuchtungsstärke','illuminance','lx'],
   267:['Leistung','power','W'],4:['Energie','energy','Wh']
 };
 export function supported(row,controls){
   if(row.missing)return false;
-  return !!controls?.[1]||row.node.attributes.some(a=>sensors[a.type]);
+  return !!controls?.[15]||!!controls?.[1]||row.node.attributes.some(a=>sensors[a.type]);
 }
 export function discovery(row,c,uid,writable){
   if(!supported(row,c))return null;
@@ -42,7 +43,7 @@ export function discovery(row,c,uid,writable){
       const rgb=c[23].value;
       state.color_mode='rgb';state.color={r:rgb>>16,g:rgb>>8&255,b:rgb&255};
     }
-    if(kind==='shelly'){
+    if(kind==='shelly'||kind==='mqtt'){
       delete components.licht;
       const switches=node.attributes.filter(a=>a.type===1);
       for(const a of switches){
@@ -53,13 +54,26 @@ export function discovery(row,c,uid,writable){
         const control=instance?c['1:'+instance]:c[1];
         state[key]=control.value?'ON':'OFF';
         components['schalter'+suffix]={platform:'switch',
-          name:switches.length>1?'Kanal '+control.channel:'Schalter',unique_id:id+'_switch'+suffix,
+          name:control.name||(switches.length>1?'Kanal '+control.channel:'Schalter'),unique_id:id+'_switch'+suffix,
           value_template:'{{ value_json.'+key+' }}',command_topic:writable?topic:base+'/readonly'+suffix};
         if(writable)commands.push({topic,instance});
       }
     }else if(commandTopic){
       commands.push({topic:commandTopic,instance:0});
     }
+  }
+  if(c?.[15]&&['motionblinds','velux'].includes(kind)){
+    const cover={platform:'cover',name:'Position',device_class:'blind',unique_id:id+'_cover',
+      position_topic:config.state_topic,position_template:'{{ value_json.position }}',
+      value_template:'{{ value_json.cover_state }}',position_open:0,position_closed:100};
+    state.cover_state=c[15].value===100?'closed':'open';
+    state.position=c[15].value;
+    if(writable){
+      cover.set_position_topic=base+'/position/set';
+      cover.command_topic=base+'/set';
+      commands.push({topic:cover.set_position_topic,instance:0,position:true},{topic:cover.command_topic,instance:0});
+    }
+    components.cover=cover;
   }
   for(const a of node.attributes){
     const spec=sensors[a.type];
@@ -74,10 +88,16 @@ export function discovery(row,c,uid,writable){
   return {configTopic,config,state,commandTopic,commands};
 }
 
-export function decode(payload,c,kind){
+export function decode(payload,c,kind,position=false){
   if(!Buffer.isBuffer(payload)||!payload.length||payload.length>1024)throw Error('Payload');
   const text=payload.toString().trim();
-  const data=kind==='shelly'?{state:text}:JSON.parse(text);
+  if(['motionblinds','velux'].includes(kind)){
+    if(position&&/^(?:100|[1-9]?[0-9])$/.test(text))return {15:Number(text)};
+    const operation=['OPEN','CLOSE','STOP'].indexOf(text);
+    if(!position&&operation>=0)return {135:operation};
+    throw Error('Antriebsbefehl');
+  }
+  const data=(kind==='shelly'||kind==='mqtt')?{state:text}:JSON.parse(text);
   if(!data||typeof data!=='object'||Array.isArray(data)||
     Object.keys(data).some(k=>!['state','brightness','color_temp','color','color_mode'].includes(k)))throw Error('Format');
   const values={};

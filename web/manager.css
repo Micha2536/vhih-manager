@@ -88,3 +88,22 @@
 #shellyFields .addressGrid{grid-template-columns:1.6fr 1fr}
 .lamp-controls label.channelToggle{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:600}
 .lamp-controls .channelToggle input{width:45px;height:26px}
+.sourceGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sourceGrid>*{min-width:0}
+.sourceGrid .full{grid-column:1/-1}
+#sourceFields small,.toolCard small{display:block;color:#575e79;line-height:1.55;margin-top:10px}
+#sourceFields .moduleTop{margin-bottom:12px}
+#sourceFields .moduleTop button{height:30px;font-size:12px;color:#a03145}
+#sourceFields>button{margin-top:12px;width:100%}
+.modbus .tile{background:#e6f4ff;color:#2268a7}
+.mqtt .tile{background:#ffedf3;color:#b13f69}
+.motionblinds .tile{background:#e1f6f7;color:#147277}
+.toolCard{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}
+.toolCard a{font-weight:600;color:var(--purple)}
+.motorButtons{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.motorButtons button{padding:0 12px}
+@media(max-width:520px){.sourceGrid{grid-template-columns:1fr}.integration button{white-space:normal}}
+
+.catalogTool{margin-bottom:0;align-content:center;background:linear-gradient(125deg,#fff,#f2f1ff)}
+.catalogTool a{display:inline-flex;background:white;border:1px solid #dcdfea;padding:12px 16px;border-radius:10px;font-size:14px;text-decoration:none}
+@media(min-width:851px){.catalogTool{grid-column:span 2}}

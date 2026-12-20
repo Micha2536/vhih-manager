@@ -17,3 +17,5 @@ access.json*
 identity.json*
 config.json*
 lan.mac
+/modules.json
+/velux.json

@@ -3,8 +3,9 @@
 const el=id=>document.getElementById(id);
 
 el('portCheck').href='http://'+location.hostname+':7681/vhih-check';
-const names={shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
-const labels={1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
+const moduleKinds=['mqtt','modbus','velux','motionblinds','shelly','demo_default'];
+const names={modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
+const labels={7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
 const directions={module:'Module',panel:'Panel → Hue',in:'Hue → homee',out:'homee → Hue',ack:'Hue bestätigt',hue:'Hue ohne Client',system:'System',error:'Fehler'};
 const states={paused:'Pausiert',present:'Im Bestand',missing:'Fehlt im Abruf',offline:'Unerreichbar'};
 const time=ts=>new Date(ts).toLocaleTimeString('de-DE',{hour12:false});
@@ -24,7 +25,7 @@ function value(a){
   if(a.type===25)return v?'Bewegung':'Keine Bewegung';
   if(a.type===23)return '#'+Number(v).toString(16).padStart(6,'0').toUpperCase();
   if(a.type===40)return v===1?'Gedrückt':'Losgelassen';
-  const unit=({2:'%',5:'°C',8:'%',11:'Hue-Rohwert',42:'Mirek'})[a.type]||a.unit||'';
+  const unit=({15:'%',2:'%',5:'°C',8:'%',11:'Hue-Rohwert',42:'Mirek'})[a.type]||a.unit||'';
   return Number(v).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unit:'');
 }
 function elapsed(sec){
@@ -67,10 +68,10 @@ function status(s){
 }
 function deviceControls(card,d){
   const c=d.controls||{};
-  const types=[1,2,42,23].filter(t=>c[t]);
-  const switches=d.kind==='shelly'?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
+  const types=[1,2,42,23,15].filter(t=>c[t]);
+  const switches=['shelly','mqtt'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
   const multi=switches.length>1;
-  const signature=JSON.stringify([d.rid,d.name,switches.map(k=>[k,c[k].channel]),...types.map(t=>[t,c[t].min,c[t].max])]);
+  const signature=JSON.stringify([d.rid,d.name,switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
   if(card.signature!==signature){
     card.signature=signature;
     const toolbar=field('div','','lamp-controls');
@@ -104,7 +105,7 @@ function deviceControls(card,d){
         const result=await response.json();
         if(!response.ok||!result.ok)throw Error(result.error||'Befehl fehlgeschlagen');
         accepted=true;
-        note.textContent=['shelly','demo_default'].includes(d.kind)?'Übernommen':'Von Hue angenommen';
+        note.textContent=moduleKinds.includes(d.kind)?'Befehl gesendet':'Von Hue angenommen';
         setTimeout(()=>{if(!card.pending&&!note.classList.contains('failed'))note.textContent=''},2600);
       }catch(err){
         note.textContent=err.message||'Keine Antwort von der Bridge';
@@ -132,7 +133,7 @@ function deviceControls(card,d){
         input.setAttribute('role','switch');
         input.onclick=e=>e.stopPropagation();
         if(multi){
-          const name='Kanal '+c[key].channel;
+          const name=c[key].name||'Kanal '+c[key].channel;
           const label=field('label',name,'channelToggle');
           input.setAttribute('aria-label',d.name+' · '+name);
           label.append(input);
@@ -156,9 +157,19 @@ function deviceControls(card,d){
       input.onchange=()=>{input.editing=false;submit(type,read(),instance)};
       input.onblur=()=>{if(input.editing){input.editing=false;if(!card.pending&&card.signature===signature)render()}};
     }
+    if(c[135]){
+      const group=field('div','','motorButtons');
+      for(const [operation,title] of ['Auf','Ab',d.kind==='velux'?'Position halten':'Stopp'].entries()){
+        const btn=field('button',title);
+        btn.onclick=()=>submit(135,operation,0);
+        group.append(btn);
+      }
+      toolbar.append(group);
+    }
     card.ui={toolbar,note,toggle,render};
     card.children[1].replaceChildren(toolbar);
-    if(!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
+    if(c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. Die Position aktualisiert sich beim nächsten Abruf.'));
+    else if(!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
     card.children[1].hidden=!toolbar.children.length;
   }
   card.device=d;
@@ -194,7 +205,7 @@ function drawDevices(){
     summary.children[2].replaceWith(field('span',states[d.status],'state '+d.status));
     if(summary.lastChild!==current)summary.lastChild.replaceWith(current);
     const body=card.lastChild;
-    body.replaceChildren(field('small','Profil '+d.profile+(['shelly','demo_default'].includes(d.kind)?' · Modul-ID ':' · Hue-ID ')+(d.rid||'offen')));
+    body.replaceChildren(field('small','Profil '+d.profile+(moduleKinds.includes(d.kind)?' · Modul-ID ':' · Hue-ID ')+(d.rid||'offen')));
     for(const a of d.attrs){
       const row=field('div','','attr');
       const info=field('div',a.name||labels[a.type]||'Attribut');

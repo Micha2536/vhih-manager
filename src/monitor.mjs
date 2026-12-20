@@ -83,9 +83,10 @@ export function createMonitor(mode='hih',route=()=>mode) {
     if(usesMqtt(mode)&&broker===false)problems.push('MQTT-Broker nicht erreichbar.');
     if(usesHih(mode)&&model && !sockets.size) problems.push('Kein offener homee-WebSocket.');
     const devices=[];
-    for (const {node,kind,missing,rid,pins} of index.values()) {
-      const paused=missing&&['shelly','demo_default'].includes(kind);
+    for (const {node,kind,missing,rid,pins,issue:moduleIssue} of index.values()) {
+      const paused=missing&&['shelly','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
       if(missing&&!paused) problems.push('#'+node.id+' '+node.name+' · reserviert, im Abruf nicht enthalten');
+      else if(!paused&&moduleIssue) problems.push('#'+node.id+' '+node.name+' · '+moduleIssue);
       else if(!paused&&node.state===2) problems.push('#'+node.id+' '+node.name+' · als unerreichbar gemeldet');
       for(const a of node.attributes) if(a.current_value==null)
         problems.push('#'+a.id+' '+node.name+' · kein aktueller Wert');

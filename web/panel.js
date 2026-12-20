@@ -160,4 +160,4 @@ serviceButtons.forEach(btn=>btn.onclick=async()=>{
 $('reload').onclick=refresh;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 setInterval(refresh,15000);
-refresh();
+document.addEventListener('DOMContentLoaded',refresh,{once:true});

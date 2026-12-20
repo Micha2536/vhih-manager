@@ -7,3 +7,5 @@ Dependencies retain their own licenses. Philips Hue and homee are trademarks of 
 vHiH Manager is a separate project based on vHiH Hue Bridge.
 The Shelly device definitions and demo module contract derive from hihmodul (see LICENSE-hihmodul).
 The MQTT output follows the device discovery approach of SmartHomeBoard Server.
+The Modbus, MQTT input, MotionBlinds and VELUX ACTIVE adapters follow the contracts of the hihmodul modules (see LICENSE-hihmodul).
+The external homee-tool.de site is linked, not bundled.

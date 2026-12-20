@@ -101,14 +101,20 @@
   $('probe').onclick=()=>lookup(false);
   ip.oninput=()=>{$('found').value='';resetProbe()};
   editor.onclose=()=>{sequence++};
-  route.onchange=()=>$('writeOption').hidden=route.value!=='mqtt';
+  let extra;
+  route.onchange=()=>{
+    $('writeOption').hidden=route.value!=='mqtt'||!!(extra&&!extra.writable());
+  };
   function fieldsChanged(){
+    const module=input('module').value;
+    extra=sourceEditor(module,editing?.source,route.onchange);
+    route.onchange();
     const shelly=input('module').value==='shelly';
     $('shellyFields').hidden=!shelly;
     ip.disabled=!shelly;
     ip.required=shelly;
     resetProbe();
-    $('effect').textContent=(shelly?'Shelly ab Gen 2 ohne Passwort. ':'Virtuelles Licht mit Dimmer. ')+
+    $('effect').textContent=(extra?'':shelly?'Shelly ab Gen 2 ohne Passwort. ':'Virtuelles Licht mit Dimmer. ')+
       'Weitere Wege unter „Anbindung“ aktivieren. Beim Speichern startet der Dienst für alle Module neu.';
   }
   function add(id,device){
@@ -171,7 +177,7 @@
     }
     const payload={action:editing?'edit':'add',id:editing?.id,revision:Number(editor.dataset.revision),
       module:input('module').value,name:input('name').value,ip:ip.value.trim(),
-      route:route.value,write:input('allow').checked};
+      route:route.value,write:!$('writeOption').hidden&&input('allow').checked,source:extra?.get()};
     if(payload.module==='shelly'){
       const list=channelList();
       if(!list.length){
@@ -183,6 +189,9 @@
     const warnings=[];
     if(editing){
       if(originalRoute!==payload.route)warnings.push((originalRoute==='mqtt'?'Die MQTT-Anmeldung wird entfernt. ':'')+'homee übernimmt IDs und Automationen beim Wechsel nicht automatisch.');
+      if(editing.source&&JSON.stringify(payload.source)!==JSON.stringify(editing.source)){
+        warnings.push('Die Geräte-ID bleibt bestehen. Geänderte Ziele gelten auch für bisherige Befehle. Bitte Zuordnung und Automationen prüfen.');
+      }
       if(editing.ip){
         if(editing.ip!==payload.ip)warnings.push('Befehle für #'+editing.id+' gehen an die neue IP.');
         const others=editing.ip===payload.ip?siblings(editing):[];
@@ -215,7 +224,10 @@
   });
   let previous='';
   document.addEventListener('manager-config',()=>{
-    const signature=JSON.stringify([config.revision,config.modules,config.paired]);
+    $('toolAddress').textContent=['parallel','hih'].includes(config.output.mode)?
+      'Im Tool „homee IP“ wählen und '+location.hostname+' eingeben. Nur HiH-Geräte sind sichtbar.':
+      'Die HiH-Schnittstelle ist deaktiviert. Für den Zugriff unter Anbindung aktivieren.';
+    const signature=JSON.stringify([config.revision,config.modules,config.paired,config.output]);
     if(previous===signature)return;
     previous=signature;
     const catalog=$('catalog'), list=$('manualList');
@@ -228,21 +240,21 @@
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
       svg.setAttribute('class','i');
       const use=document.createElementNS(svg.namespaceURI,'use');
-      use.setAttribute('href',hue?'#layers':m.id==='shelly'?'#chip':'#bulb');
+      use.setAttribute('href',hue?'#layers':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
       svg.append(use);icon.append(svg);
       const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
-      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):m.id==='shelly'?'＋ Shelly anlegen':'＋ Testlicht anlegen',
+      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.name)+' anlegen',
         ()=>hue?document.querySelector('[data-view=settings]').click():add(m.id),hue?'primary':'');
       card.append(top,el('h2',m.name),el('p',m.description),action);
       catalog.append(card);
       for(const device of m.devices){
         const row=el('div',null,'row');
         const info=el('div');
-        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+' · '+choices[routeOf(device.id)]));
+        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+(device.source?' · '+(device.source.host||device.source.motor):'')+' · '+choices[routeOf(device.id)]));
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
-        if(!device.ip)badge.dataset.virtual='1';
+        if(m.id==='demo_default')badge.dataset.virtual='1';
         info.append(badge);
         const toggle=button(device.enabled?'Pausieren':'Aktivieren',async()=>{
           const rev=config.revision;
@@ -254,6 +266,10 @@
         row.append(info,actions);list.append(row);
       }
     }
+    const tool=$('toolAddress').closest('.toolCard').cloneNode(true);
+    tool.querySelector('#toolAddress').removeAttribute('id');
+    tool.classList.add('catalogTool');
+    catalog.append(tool);
     updateStates();
     if(!list.children.length)list.append(el('p','Hue-Geräte erscheinen nach dem Koppeln automatisch unter „Geräte“.','manualEmpty'));
   });
@@ -312,7 +328,7 @@
         control.checked=old.write?.includes(d.id)||false;
         label.append(control,'Steuern');
         const update=()=>{
-          label.hidden=select.value!=='mqtt'||!(d.controls?.[1]||old.write?.includes(d.id));
+          label.hidden=select.value!=='mqtt'||!(d.controls?.[1]||d.controls?.[15]||old.write?.includes(d.id));
           control.disabled=label.hidden;
           if(control.disabled)control.checked=false;
         };

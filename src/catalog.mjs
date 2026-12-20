@@ -1,3 +1,4 @@
+import {sources,normalize} from './modules/sources.mjs';
 import {channelsOf,meterInstances} from './modules/shelly/channels.mjs';
 import {usesMqtt} from './outputs/routing.mjs';
 import {localIp} from './storage.mjs';
@@ -5,6 +6,7 @@ import {localIp} from './storage.mjs';
 export const catalog=[
   {id:'hue',name:'Philips Hue',description:'Lichter, Räume, Zonen und Sensoren automatisch von der Hue Bridge übernehmen.'},
   {id:'shelly',name:'Shelly',description:'Schalter und Steckdosen mit lokaler RPC-Schnittstelle ab Gen 2 verbinden.'},
+  ...sources,
   {id:'demo_default',name:'Testlicht',description:'Ein virtuelles Licht anlegen und ohne zusätzliche Hardware schalten und dimmen.'}
 ];
 
@@ -32,7 +34,7 @@ export function changeDevice(cfg,input){
     const edit=input.action==='edit';
     const current=edit?devices.find(d=>d.id===input.id):null;
     if(edit&&(!current||current.module!==module))throw Error('Gerät oder Modul stimmt nicht überein.');
-    if(!['shelly','demo_default'].includes(module)||!name||name.length>60||/[\x00-\x1f]/.test(name))
+    if(!catalog.some(m=>m.id===module&&module!=='hue')||!name||name.length>60||/[\x00-\x1f]/.test(name))
       throw Error('Modul und Gerätenamen prüfen.');
     if(!edit&&devices.length>=500)throw Error('Gerätelimit erreicht.');
     if(devices.some(d=>d!==current&&d.name.toLowerCase()===name.toLowerCase()))throw Error('Dieser Name ist bereits vergeben.');
@@ -71,6 +73,14 @@ export function changeDevice(cfg,input){
       delete device.channel;
       delete device.fields;
       delete device.meters;
+    }
+    if(sources.some(m=>m.id===module)){
+      const source=normalize(module,input.source,current?.source);
+      if(!source.points&&devices.some(d=>d!==device&&d.module===module&&
+        (module==='velux'?d.source.motor===source.motor:d.source.mac===source.mac)))
+        throw Error('Antrieb bereits vorhanden.');
+      device.source=source;
+      if(source.points&&!source.points.some(p=>p.command))input={...input,write:false};
     }
     if(!edit)devices.push(device);
     if(input.route!==undefined){

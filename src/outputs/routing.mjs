@@ -19,6 +19,6 @@ export function validSelection(input,snapshot,old){
   if(hih.some(id=>!devices.has(id)&&!old.hihIds?.includes(id)))return false;
   return ids.every(id=>{
     const d=devices.get(id);
-    return (d?.mqtt||old.ids?.includes(id))&&(!write.includes(id)||d?.controls?.[1]||old.write?.includes(id));
+    return (d?.mqtt||old.ids?.includes(id))&&(!write.includes(id)||d?.controls?.[1]||d?.controls?.[15]||old.write?.includes(id));
   });
 }

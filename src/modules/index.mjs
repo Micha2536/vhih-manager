@@ -3,8 +3,12 @@ import Attribute from '../attribute.mjs';
 import shelly from './shelly/index.mjs';
 import demo from './demo_default/index.mjs';
 
+import modbus from './modbus.mjs';
+import mqtt from './mqtt-input.mjs';
+import motion from './motionblinds.mjs';
+import velux from './velux.mjs';
 const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
-const providers=[shelly,demo];
+const providers=[shelly,demo,modbus,mqtt,motion,velux];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
 export function combine(hue,config,send,monitor){
@@ -25,6 +29,11 @@ export function combine(hue,config,send,monitor){
       const values={};
       let tail=Promise.resolve(),pending=0;
       const ctx={device,busy:false,
+        issue(message){
+          if(row.issue===message)return;
+          row.issue=message;
+          if(message)monitor.record('error',message,id);
+        },
         enqueue(fn){
           if(pending>=20)return Promise.reject(Error('Gerät beschäftigt'));
           pending++;
@@ -33,6 +42,7 @@ export function combine(hue,config,send,monitor){
           return task;
         },
         online(ok){
+          if(ok)ctx.issue(null);
           const state=ok?1:2;
           if(node.state===state)return;
           node.state=state;
@@ -41,14 +51,15 @@ export function combine(hue,config,send,monitor){
         },
         emit(type,value,instance=0){
           const a=node.attributes.find(x=>x.type===type&&x.instance===instance);
-          if(!a||!Number.isFinite(value)||value<a.minimum||value>a.maximum)return;
+          if(!a||!Number.isFinite(value)||value<a.minimum||value>a.maximum)return false;
           const control=values[keyOf(type,instance)];
           if(control)control.value=value;
-          if(a.current_value===value)return;
+          if(a.current_value===value)return true;
           a.last_value=a.current_value;
           a.target_value=a.current_value=value;
           a.last_changed=Math.floor(Date.now()/1000);
           send({attribute:a},'module');
+          return true;
         }
       };
       for(const field of def.attributes){
@@ -57,12 +68,13 @@ export function combine(hue,config,send,monitor){
         attrIds.add(aid);
         const instance=field.instance??node.attributes.filter(a=>a.type===field.type).length;
         const v=field.initial??0;
-        const a=new Attribute(aid,id,instance,0,field.max,v,v,v,field.unit||'',1,Number(field.writable),field.type,'');
+        const a=new Attribute(aid,id,instance,field.min??0,field.max,v,v,v,field.unit||'',field.step??1,Number(field.writable),field.type,'');
         a.name=field.name;
         node.attributes.push(a);
         if(!a.editable)continue;
         const key=keyOf(a.type,instance);
         values[key]={min:0,max:a.maximum,value:v};
+        if(device.module==='mqtt')values[key].name=field.name;
         if(field.channel!==undefined)values[key].channel=field.channel;
         const execute=(value,sender)=>ctx.enqueue(async()=>{
           if(!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');
@@ -80,14 +92,16 @@ export function combine(hue,config,send,monitor){
         controls.set(id,values);
         if(provider.start){
           node.state=2;
-          starters.push(()=>provider.start(ctx));
+          starters.push(()=>{
+            try{return provider.start(ctx)}catch{ctx.issue('Modulstart fehlgeschlagen · '+device.module)}
+          });
         }
       }else node.state=2;
     }
   }
   return {
     model:{entries,controls},
-    start(){for(const start of starters)start();if(hue)hue.start()},
+    start(){const stops=starters.map(start=>start());if(hue)hue.start();return stops},
     async command(attr,node,target,sender){
       const route=routes.get(Number(attr));
       if(!route&&hue)return hue.command(attr,node,target,sender);
