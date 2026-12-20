@@ -1,4 +1,4 @@
-# vHiH Manager · Alpha 2
+# vHiH Manager · Alpha 3
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
@@ -15,13 +15,14 @@ Bei einer Neuinstallation den folgenden Installationsblock mit **`bash install.s
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1
+## Update von Alpha 1 oder 2
 
 Das Archiv ins Home-Verzeichnis kopieren. Zuerst eine private Sicherung von `data/` und `.env` anlegen. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 cd ~/vhih-manager &&
-tar -xzf ~/vhih-manager-alpha2.tar.gz --strip-components=1 &&
+(umask 077 && tar -czf "$HOME/vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
+tar -xzf ~/vhih-manager-alpha3.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -34,7 +35,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Kopiere das Archiv in 
 ```bash
 cd ~ &&
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha2.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha3.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -53,11 +54,22 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete. Bei einem abge
 ## Geräte und Module
 
 - **Philips Hue** · Auf `/hue` die lokale IP der physischen Hue Bridge speichern, die Link-Taste drücken und koppeln. Danach den Dienst starten oder neu starten. Die übernommenen Lampen, Räume, optionalen Zonen, unterstützten Taster und Sensoren erscheinen automatisch. Helligkeit, Farbe und Weißtemperatur stehen je nach Ausstattung zur Verfügung. Panel, Ereignisabruf mit Ruheprüfung, Live-Log und Diagnose stammen aus dem Hue-Projekt.
-- **Shelly** · Ein einzelner Schaltkanal pro Eintrag, ab Gen 2 mit lokalem RPC ohne Passwort. Kanal 0 ist der erste Kanal. Leistung und Energie nur bei vorhandener Messfunktion einschalten. Der Manager fragt den Status alle zehn Sekunden ab. Shelly-Erkennung im LAN, Geräte mit Kennwort und weitere Funktionen sind nicht Teil dieser Alpha.
+- **Shelly** · Schalter und Steckdosen ab Gen 2 mit lokaler RPC-Schnittstelle ohne Passwort. Pro Schaltkanal wird ein Gerät angelegt. Der Manager fragt den Zustand alle zehn Sekunden ab.
 - **Testlicht** · Virtueller Schalter und Dimmer ohne Hardware. Die Spalte „Manuell angelegte Geräte“ dient der Verwaltung. Schalten und Dimmen erfolgt unter „Geräte“.
 - Die übrigen Module aus dem alten hihmodul-Archiv, unter anderem Modbus, Velux, MotionBlinds und MQTT als Eingangsquelle, sind noch nicht portiert.
 
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
+
+### Shelly hinzufügen und bearbeiten
+
+1. **Module → Shelly anlegen → Shellys suchen** öffnet die Suche im lokalen Netz. Wähle einen Treffer aus. Falls Multicast im Netzwerk oder Container nicht ankommt, trage die private IPv4-Adresse ein und klicke auf **IP prüfen**. Auch eine manuelle Anlage ohne Prüfung ist möglich.
+2. Wähle den Schaltkanal und gib ihm einen eindeutigen Namen. Die Zählung beginnt bei 0. Die Prüfung liest den Schaltzustand und die verfügbaren Messwerte. Bezug und Einspeisung werden aus dem Vorzeichen der Leistung berechnet. Verbrauch und Erzeugung sind separate Energiezähler. Wähle nur die Messwerte aus, die du brauchst.
+3. Im Parallelbetrieb stehen **Nur lokal**, **homee in homee** und **MQTT Discovery** zur Wahl. Aktiviere bei MQTT auf Wunsch die Steuerung. Andere Betriebsarten begrenzen die Auswahl entsprechend. **Anlegen und Dienst starten** speichert das Gerät.
+4. Unter **Module** siehst du die Erreichbarkeit. **Bearbeiten** erhält die Manager-ID, auch wenn du die IP oder den Kanal änderst. Damit wirken vorhandene Befehle künftig auf den neuen Anschluss. Die IDs verbleibender Messwerte bleiben gleich. Reserviere die IP des Shellys im Router, damit sie beim nächsten Start demselben Gerät gehört.
+
+**Pausieren** behält die Zuordnung und eine bestehende MQTT-Anmeldung bei. Der Manager sendet für das Gerät keine neuen Werte und führt keine Befehle aus. In homee kann der letzte Zustand sichtbar bleiben. **Aktivieren** nimmt die Abfrage wieder auf.
+
+![Shelly im Manager mit simulierten Kanaldaten](docs/shelly.png)
 
 ## MQTT-Verhalten und Grenzen
 

@@ -1,3 +1,4 @@
+import {usesMqtt} from './outputs/routing.mjs';
 import {localIp} from './storage.mjs';
 
 export const catalog=[
@@ -26,19 +27,41 @@ export function changeDevice(cfg,input){
     const item=devices.find(d=>d.id===input.id);
     if(!item||typeof input.enabled!=='boolean')throw Error('Unbekanntes Gerät');
     item.enabled=input.enabled;
-  }else if(input.action==='add'){
+  }else if(['add','edit'].includes(input.action)){
+    const edit=input.action==='edit';
+    const current=edit?devices.find(d=>d.id===input.id):null;
+    if(edit&&(!current||current.module!==module))throw Error('Gerät oder Modul stimmt nicht überein.');
     if(!['shelly','demo_default'].includes(module)||!name||name.length>60||/[\x00-\x1f]/.test(name))
       throw Error('Modul und Gerätenamen prüfen.');
-    if(devices.length>=500)throw Error('Gerätelimit erreicht.');
-    if(devices.some(d=>d.name.toLowerCase()===name.toLowerCase()))throw Error('Dieser Name ist bereits vergeben.');
-    const device={module,name,id:Math.max(9999,...devices.map(d=>d.id))+1,enabled:true};
+    if(!edit&&devices.length>=500)throw Error('Gerätelimit erreicht.');
+    if(devices.some(d=>d!==current&&d.name.toLowerCase()===name.toLowerCase()))throw Error('Dieser Name ist bereits vergeben.');
+    const device=current||{module,id:Math.max(9999,...devices.map(d=>d.id))+1,enabled:true};
+    device.name=name;
     if(module==='shelly'){
       const {ip,channel}=input;
       if(!localIp(ip)||!Number.isInteger(channel)||channel<0||channel>15)throw Error('Private IPv4-Adresse und Kanal 0 bis 15 angeben.');
-      if(devices.some(d=>d.ip===ip&&d.channel===channel))throw Error('Dieser Shelly-Kanal ist schon angelegt.');
-      Object.assign(device,{ip,channel,meters:input.meters===true});
+      if(devices.some(d=>d!==current&&d.ip===ip&&d.channel===channel))throw Error('Dieser Shelly-Kanal ist schon angelegt.');
+      const allowed=['pwr_in','pwr_out','eng_in','eng_out'];
+      const fields=input.fields??(input.meters?allowed:[]);
+      if(!Array.isArray(fields)||fields.some(k=>!allowed.includes(k)))throw Error('Unbekannter Messwert.');
+      Object.assign(device,{ip,channel,fields:[...new Set(fields)]});
+      delete device.meters;
     }
-    devices.push(device);
+    if(!edit)devices.push(device);
+    if(input.route!==undefined){
+      const output=structuredClone(cfg.output||{mode:'hih'});
+      const {mode}=output;
+      const routes=mode==='parallel'?['local','mqtt','hih']:mode==='mqtt'?['local','mqtt']:[mode];
+      if(!routes.includes(input.route))throw Error('Übertragungsweg zuerst unter Anbindung aktivieren.');
+      if(usesMqtt(mode)){
+        for(const [key,yes] of [['ids',input.route==='mqtt'],['write',input.route==='mqtt'&&input.write===true],['hihIds',input.route==='hih']]){
+          if(key==='hihIds'&&mode!=='parallel')continue;
+          output[key]=(output[key]||[]).filter(id=>id!==device.id);
+          if(yes)output[key].push(device.id);
+        }
+        cfg={...cfg,output};
+      }
+    }
   }else throw Error('Unbekannte Aktion');
   return {...cfg,devices,revision:(cfg.revision||0)+1};
 }

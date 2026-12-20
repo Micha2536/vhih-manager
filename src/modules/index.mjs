@@ -42,10 +42,10 @@ export function combine(hue,config,send,monitor){
         }
       };
       for(const field of def.attributes){
-        const aid=id*10+node.attributes.length+1;
+        const aid=id*10+(field.slot??(node.attributes.length+1));
         if(!field.type||attrIds.has(aid))throw Error('Attributkonflikt '+aid);
         attrIds.add(aid);
-        const instance=node.attributes.filter(a=>a.type===field.type).length;
+        const instance=field.instance??node.attributes.filter(a=>a.type===field.type).length;
         const v=field.initial??0;
         const a=new Attribute(aid,id,instance,0,field.max,v,v,v,field.unit||'',1,Number(field.writable),field.type,'');
         a.name=field.name;

@@ -231,14 +231,16 @@ async function load(){
   if(document.hidden)return;
   try{
 
-    const s=await fetchView(['settings','modules','output'].includes(active)||paused?'status':active);
+    const s=await fetchView(active==='modules'?'devices':['settings','output'].includes(active)||paused?'status':active);
     if(stamp!==sequence)return;
     status(s);
+    if(active==='modules')document.dispatchEvent(new CustomEvent('manager-devices',{detail:s.devices}));
     if(active==='devices'){devices=s.devices;drawDevices()}
     if(active==='events'&&!paused){events=s.events;drawLog()}
   }catch{
     if(stamp!==sequence)return;
     status(null);
+    if(active==='modules')document.dispatchEvent(new CustomEvent('manager-devices',{detail:[]}));
     if(active==='devices'){devices=[];drawDevices()}
     if(active==='events'&&!paused){events=[];drawLog()}
   }finally{

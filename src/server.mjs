@@ -1,3 +1,4 @@
+import {search,inspect} from './modules/shelly/search.mjs';
 import {usesHih,usesMqtt,validSelection} from './outputs/routing.mjs';
 import {publicModules,changeDevice,runnable,paired} from './catalog.mjs';
 import http from 'node:http';
@@ -12,6 +13,7 @@ import {checkHomeePorts} from './ports.mjs';
 import {withdraw} from './outputs/mqtt.mjs';
 const {config,creds,identity}=init();
 const port=Number(process.env.PANEL_PORT||8100);
+let searching;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
 const files={'/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
@@ -81,6 +83,17 @@ async function api(req,res){
   if(req.method==='GET' && path==='/api/config')return json(publicConfig());
   if(req.headers['x-hue-panel']!=='1'||(req.headers['sec-fetch-site']||'same-origin')!=='same-origin')
     return error('Anfrage abgelehnt',403);
+  if(req.method==='GET' && path==='/api/shelly/search'){
+    searching??=search().finally(()=>{searching=null});
+    try{return json({devices:await searching})}
+    catch{return error('mDNS nicht verfügbar. Bitte IP manuell eingeben.',503)}
+  }
+  if(req.method==='GET' && path==='/api/shelly/inspect'){
+    const ip=url.searchParams.get('ip');
+    if(!localIp(ip))return error('Bitte eine lokale IPv4-Adresse angeben.');
+    try{return json(await inspect(ip))}
+    catch{return error('Shelly antwortet nicht. IP, Generation und Passwortschutz prüfen.',502)}
+  }
   if(req.method==='GET' && path==='/api/monitor'){
     const view=url.searchParams.get('view');
     if(view==='backup' && fs.existsSync(stateFile))return json(read(stateFile));
@@ -142,14 +155,21 @@ async function api(req,res){
       return json(publicConfig());
     }
     if(path==='/api/modules'){
-      if(input?.action==='toggle'&&config.output?.ids?.includes(input.id)&&!input.enabled)
-        return error('Gerät zuerst in der MQTT-Auswahl abwählen.',409);
       if(input?.revision!==(config.revision||0))return error('Liste wurde geändert. Bitte neu laden.',409);
       let updated;
       try{updated=changeDevice(config,input)}catch(e){return error(e.message)}
-      save(updated);
-      Object.assign(config,updated);
+      const old=config.output;
+      const removed=old?.ids?.filter(id=>!updated.output.ids.includes(id))||[];
+      const running=wanted;
       await stop();
+      try{
+        if(removed.length)await withdraw(old,identity.uid,removed);
+        save(updated);
+      }catch{
+        if(running)start();
+        return error('Änderung fehlgeschlagen. MQTT-Broker und Schreibrechte prüfen.',502);
+      }
+      Object.assign(config,updated);
       if(runnable(config))start();
       return json(publicConfig());
     }

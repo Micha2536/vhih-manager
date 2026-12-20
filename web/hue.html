@@ -126,7 +126,7 @@
 <button data-action="stop" class="danger" disabled><svg class="i"><use href="#stop"/></svg>Stoppen</button>
 </div>
 </section>
-<footer><span id="hint">Geänderte Einstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 2</span></footer>
+<footer><span id="hint">Geänderte Einstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 3</span></footer>
 </main>
 <dialog id="dialog" aria-labelledby="title"><h2 id="title"></h2><p id="question"></p><form method="dialog"><button value="no">Abbrechen</button><button value="yes" id="yes" class="primary">Bestätigen</button></form></dialog>
 <dialog id="deviceEditor" aria-labelledby="editorTitle">
@@ -135,10 +135,19 @@
 <label>Modul<select name="module" id="provider"><option value="shelly">Shelly</option><option value="demo_default">Testlicht</option></select></label>
 <label>Gerätename<input name="name" maxlength="60" placeholder="z. B. Leselampe" required></label>
 <div id="shellyFields">
+<div class="scanButtons"><button id="scan" type="button">Shellys suchen</button><button type="button" id="probe">IP prüfen</button></div>
+<select id="found" aria-label="Gefundene Shellys" hidden></select>
 <div class="addressGrid"><label>IPv4-Adresse<input name="ip" placeholder="192.168.1.25" inputmode="decimal" maxlength="15"></label>
-<label>Kanal<input name="channel" type="number" min="0" max="15" value="0" required></label></div>
-<label class="row"><span>Leistung und Energie<small>Nur bei Geräten mit Messfunktion</small></span><input type="checkbox" name="meters" role="switch"></label>
-</div>
+<label>Kanal<input name="channel" type="number" min="0" max="15" value="0" required></label><label id="channelLabel" hidden>Kanal<select id="channels"></select></label></div>
+<div id="probeInfo" role="status"></div>
+<div id="readings">
+<label><input type="checkbox" value="pwr_in"> Bezug (W)</label>
+<label><input type="checkbox" value="pwr_out"> Einspeisung (W)</label>
+<label><input type="checkbox" value="eng_in"> Verbrauch (Wh)</label>
+<label><input type="checkbox" value="eng_out"> Erzeugung (Wh)</label>
+</div></div>
+<label>Übertragungsweg<select name="route"></select></label>
+<label id="writeOption" class="row"><span>Steuerung per MQTT erlauben</span><input name="allow" type="checkbox" role="switch"></label>
 <div class="explain" id="effect"></div>
 <p id="formError" role="alert"></p>
 <button type="submit" class="primary">Anlegen und Dienst starten</button>
