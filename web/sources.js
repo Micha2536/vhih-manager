@@ -257,7 +257,7 @@ function veluxEditor(root,source){
   const submit=$('newDevice').querySelector('[type=submit]');
   const registered=config.modules.find(m=>m.id==='velux').devices;
   if(source){
-    root.append(make('small','VELUX ACTIVE · Haus '+source.home+' · Motor '+source.motor));
+    root.append(make('small','VELUX ACTIVE · '+(source.window?'Dachfenster':'Antrieb')+' · Haus '+source.home+' · Motor '+source.motor));
     return {get:()=>source,writable:()=>true};
   }
   const grid=make('div',null,'sourceGrid');
@@ -273,15 +273,77 @@ function veluxEditor(root,source){
   const notice=make('small');notice.setAttribute('role','status');
   const list=make('div',null,'motors');
   root.append(grid,make('small','Nur über eine geschützte Verbindung anmelden. Für den gespeicherten Zugang beide Felder leer lassen. Bei erfolgreicher Suche wird der Zugang für alle VELUX-Geräte gespeichert. Das Passwort wird nicht gespeichert.'),search,notice,list);
-  let rows=[],ticket,controller;
+  const pairing=make('div');
+  root.insertBefore(pairing,list);
+  let rows=[],ticket,controller,pairBusy=false;
+  const gatewayKey=d=>d.home+'/'+d.bridge;
+  function showGateways(){
+    pairing.replaceChildren();
+    const seen=new Set();
+    for(const {d} of rows){
+      const key=gatewayKey(d);
+      if(!d.window||seen.has(key))continue;
+      seen.add(key);
+      const group=make('div',null,'channelGroup');
+      pairing.append(group);
+      group.append(make('strong',d.house+' · Gateway '+(d.bridge||'unbekannt')));
+      const note=make('small');
+      note.setAttribute('role','status');
+      if(d.paired||!d.bridge){
+        note.textContent=d.paired?'Fenstersteuerung gekoppelt':'Gateway-Zuordnung fehlt. Bitte VELUX erneut abfragen.';
+        group.append(note);continue;
+      }
+      const label=make('label','Lokale Gateway-IP'),ip=make('input');
+      ip.placeholder='192.168.1.30';ip.maxLength=15;ip.inputMode='decimal';label.append(ip);
+      const button=make('button','Kopplung starten','motionSearch');
+      button.type='button';
+      note.textContent='Erst nach dem Start die Konfigurationstaste am grün blinkenden Gateway kurz drücken.';
+      group.append(label,button,note);
+      let step='begin';
+      button.onclick=async()=>{
+        if(pairBusy||!ticket)return;
+        const scan=ticket;
+        pairBusy=true;refresh();
+        button.disabled=search.disabled=ip.disabled=email.disabled=password.disabled=true;
+        note.textContent=step==='begin'?'Kopplung wird angefordert …':'Gateway wird gekoppelt …';
+        try{
+          const res=await fetch('/api/velux/pair',{method:'POST',headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},
+            redirect:'error',signal:AbortSignal.timeout(20000),body:JSON.stringify({step,scan,ip:ip.value.trim(),home:d.home,bridge:d.bridge})});
+          const result=await res.json();
+          if(!result.ok)throw Error(result.error||'Kopplung fehlgeschlagen.');
+          if(scan!==ticket)return;
+          if(step==='begin'){
+            step='finish';
+            note.textContent='Bei grün blinkender LED die Konfigurationstaste kurz drücken. Danach hier bestätigen.';
+            button.textContent='Taste gedrückt · Kopplung abschließen';
+          }else{
+            for(const row of rows)if(gatewayKey(row.d)===key)row.d.paired=true;
+            showGateways();
+          }
+        }catch(e){
+          step='begin';button.textContent='Kopplung erneut starten';note.textContent=e.message;
+        }finally{
+          pairBusy=false;button.disabled=search.disabled=email.disabled=password.disabled=false;
+          ip.disabled=step==='finish';refresh();
+        }
+      };
+    }
+  }
   function refresh(){
+    for(const {box,d,known,name,kind} of rows){
+      box.disabled=pairBusy||!!(known&&(!d.window||known.source.window))||(d.window&&!d.paired);
+      kind.disabled=pairBusy;
+      if(box.disabled&&!pairBusy)box.checked=false;
+      name.hidden=!box.checked;
+      name.required=box.checked;
+    }
     const n=rows.filter(r=>r.box.checked).length;
-    submit.disabled=!ticket||!n;
-    submit.textContent=n?n+' '+(n===1?'Rollo':'Rollos')+' übernehmen':'Rollos übernehmen';
+    submit.disabled=pairBusy||!ticket||!n;
+    submit.textContent=n?n+' '+(n===1?'Gerät':'Geräte')+' übernehmen':'Geräte übernehmen';
   }
   function reset(){
     controller?.abort();controller=null;
-    rows=[];ticket=null;list.replaceChildren();notice.textContent='';
+    rows=[];ticket=null;list.replaceChildren();pairing.replaceChildren();notice.textContent='';
     search.disabled=false;refresh();
   }
   email.oninput=password.oninput=reset;
@@ -294,7 +356,7 @@ function veluxEditor(root,source){
     const request=controller=new AbortController();
     const timer=setTimeout(()=>request.abort(),47000);
     search.disabled=true;
-    notice.textContent='Häuser und Rollläden werden abgerufen …';
+    notice.textContent='Häuser und Antriebe werden abgerufen …';
     try{
       const body=JSON.stringify({email:email.value.trim(),password:password.value});
       password.value='';
@@ -306,10 +368,11 @@ function veluxEditor(root,source){
       email.value='';ticket=data.token;
       for(const d of data.devices){
         const known=registered.find(r=>r.source.motor===d.motor);
+        if(known?.source.window)d.window=true;
         const row=make('div',null,'channelGroup'),label=make('label',null,'motorChoice');
         const box=make('input'),info=make('span'),name=make('input');
         box.type='checkbox';box.disabled=!!known;
-        info.append(make('strong',known?.name||d.name),make('small',d.house+' · '+d.motor),
+        info.append(make('strong',known?.name||d.name),make('small',d.house+' · '+d.motor+' · '+(d.window?'Dachfenster':d.veluxType||'Typ unbekannt')),
           make('small',(d.position==null?'Position unbekannt':d.position+' % geschlossen')+(d.bridge?'':' · Bridge unbekannt')));
         label.append(box,info);
         if(known)label.append(make('span','Angelegt','badge ready'));
@@ -317,11 +380,21 @@ function veluxEditor(root,source){
         name.value=d.name;name.maxLength=60;name.hidden=true;
         name.setAttribute('aria-label','Gerätename '+d.name);
         box.onchange=()=>{name.hidden=!box.checked;name.required=box.checked;refresh()};
+        const kind=make('select');
+        if(!d.window&&!d.veluxType){
+          kind.add(new Option('Rollladen','blind'));kind.add(new Option('Dachfenster','window'));
+          kind.setAttribute('aria-label','Gerätetyp '+d.name);
+          kind.onchange=()=>{d.window=kind.value==='window';showGateways();refresh()};
+          row.append(kind);
+        }
         if(!known)row.append(name);
+        else if(!known.source.window&&(!d.veluxType||d.window))
+          row.append(make('small','Als Fenster übernehmen behält ID, Namen und Übertragungsweg.'));
         list.append(row);
-        rows.push({box,name,d});
+        rows.push({box,name,d,known,kind});
       }
-      notice.textContent=(rows.length?rows.length+' Rollläden gefunden. Auswahl markieren und Namen prüfen.':'Keine VELUX-Rollläden vom Typ NXO gefunden.')+' '+data.warnings.join(' ');
+      showGateways();
+      notice.textContent=(rows.length?rows.length+' Antriebe gefunden. Auswahl markieren und Namen prüfen.':'Keine VELUX-Antriebe vom Typ NXO gefunden.')+' '+data.warnings.join(' ');
       refresh();
     }catch(e){if(controller===request)notice.textContent=request.signal.aborted?'Zeitüberschreitung bei VELUX.':e.message}
     finally{clearTimeout(timer);if(controller===request)search.disabled=false}
@@ -332,7 +405,7 @@ function veluxEditor(root,source){
     prepare(payload){
       if(!ticket||submit.disabled)return false;
       payload.scan=ticket;
-      payload.motors=rows.filter(r=>r.box.checked).map(({d,name})=>({home:d.home,motor:d.motor,name:name.value.trim()}));
+      payload.motors=rows.filter(r=>r.box.checked).map(({d,name})=>({home:d.home,motor:d.motor,window:d.window,name:name.value.trim()}));
       return !!payload.motors.length;
     }
   };

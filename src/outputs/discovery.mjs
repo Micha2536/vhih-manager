@@ -63,7 +63,7 @@ export function discovery(row,c,uid,writable){
     }
   }
   if(c?.[15]&&['motionblinds','velux'].includes(kind)){
-    const cover={platform:'cover',name:'Position',device_class:'blind',unique_id:id+'_cover',
+    const cover={platform:'cover',name:'Position',device_class:row.window?'window':'blind',unique_id:id+'_cover',
       position_topic:config.state_topic,position_template:'{{ value_json.position }}',
       value_template:'{{ value_json.cover_state }}',position_open:0,position_closed:100};
     const direction=c[135]?.value;

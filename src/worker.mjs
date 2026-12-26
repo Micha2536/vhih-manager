@@ -1,4 +1,4 @@
-import {scanVelux} from './modules/velux.mjs';
+import {scanVelux,startPair} from './modules/velux.mjs';
 import {scanMotion} from './modules/motionblinds.mjs';
 import {usesHih,usesMqtt,routes} from './outputs/routing.mjs';
 import {startMqtt} from './outputs/mqtt.mjs';
@@ -19,8 +19,8 @@ const monitor=createMonitor(mode,route);
 const log=(...args)=>console.log(new Date().toISOString(),'[Manager]',...args);
 let control;
 process.on('message',async ({id,view,command})=>{
-  if(view==='velux-search'){
-    const data=await scanVelux(command,config);
+  if(view==='velux-search'||view==='velux-pair'){
+    const data=view==='velux-pair'?await startPair(command):await scanVelux(command,config);
     if(process.connected)process.send({id,data});
     return;
   }

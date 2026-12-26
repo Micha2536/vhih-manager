@@ -1,3 +1,4 @@
+import {VeluxError} from './velux-window.mjs';
 import {MotionError,UnconfirmedMove} from './motion-udp.mjs';
 import Node from '../node.mjs';
 import Attribute from '../attribute.mjs';
@@ -27,6 +28,7 @@ export function combine(hue,config,send,monitor){
       const node=new Node(device.name,id,def.profile,[]);
       if(def.image)node.image=def.image;
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
+      if(provider.id==='velux'&&device.source.window)row.window=true;
       entries.push(row);
       const values={};
       let tail=Promise.resolve(),pending=0;
@@ -118,6 +120,7 @@ export function combine(hue,config,send,monitor){
       if(!route||route.id!==input.nodeId)return {status:409,error:'Gerät nicht verfügbar'};
       try{await route.execute(input.value,input.sender||'Panel');return {ok:true}}
       catch(err){
+        if(err instanceof VeluxError)return {status:409,error:err.message};
         if(err instanceof MotionError){
           const sent=err instanceof UnconfirmedMove;
           monitor.record(sent?'module':'error',(sent?'Fahrbefehl gesendet, Bestätigung fehlt · ':'MotionBlinds · ')+err.message,route.id);

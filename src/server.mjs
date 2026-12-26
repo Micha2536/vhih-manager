@@ -1,5 +1,5 @@
 import {veluxSetup} from './velux-setup.mjs';
-import {scanVelux} from './modules/velux.mjs';
+import {scanVelux,startPair,finishPair} from './modules/velux.mjs';
 import {motionSetup} from './motion-setup.mjs';
 import {scanMotion} from './modules/motionblinds.mjs';
 import {search,inspect} from './modules/shelly/search.mjs';
@@ -107,7 +107,7 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
   let raw='';
@@ -116,6 +116,12 @@ async function api(req,res){
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if(path==='/api/velux/pair'){
+    veluxScanning=true;
+    try{return json(await velux.pair(input,args=>child?workerRequest('velux-pair',args):startPair(args),finishPair))}
+    catch(e){return error(e.message)}
+    finally{veluxScanning=false}
+  }
   if(path==='/api/velux/search'){
     veluxScanning=true;
     try{
@@ -192,6 +198,11 @@ async function api(req,res){
         }else if(input.module==='motionblinds'&&input.scan){
           ({updated,commit}=motion.prepare(config,input));
         }else{
+          if(input.module==='velux'&&input.action==='edit'){
+            const current=config.devices?.find(d=>d.id===input.id&&d.module==='velux');
+            if(!current)return error('VELUX-Gerät nicht gefunden.');
+            input.source=current.source;
+          }
           if(input.module==='motionblinds'&&input.action!=='toggle'){
             const old=config.devices?.find(d=>d.id===input.id)?.source;
             if(input.action!=='edit'||!old||input.source?.host!==old.host||input.source?.mac!==old.mac)

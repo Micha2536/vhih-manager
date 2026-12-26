@@ -6,7 +6,7 @@ export const sources=[
   {id:'modbus',name:'Modbus TCP',description:'Messwerte aus Eingangs- und Halteregistern lesen und pro Gerät zusammenfassen.'},
   {id:'mqtt',name:'MQTT-Eingang',description:'Sensordaten empfangen und Schalter über eigene MQTT-Themen bedienen.'},
   {id:'motionblinds',name:'MotionBlinds',description:'Gateway abfragen, Rollos auswählen und einzeln steuern.'},
-  {id:'velux',name:'VELUX ACTIVE',description:'Mit VELUX ACTIVE anmelden, Rollläden auswählen und ihre Position steuern.'}
+  {id:'velux',name:'VELUX ACTIVE',description:'Mit VELUX ACTIVE anmelden, Fenster und Rollläden auswählen und ihre Position steuern.'}
 ];
 export const measurements={
   1:['Schalter','',0,1,16],4:['Energie','Wh',0,1e12,32],5:['Temperatur','°C',-273.15,2000,3009],
@@ -42,6 +42,11 @@ export function normalize(module,input,previous){
   }else if(module==='velux'){
     out.home=text(s.home);out.motor=text(s.motor);
     if(s.bridge)out.bridge=text(s.bridge);
+    if(s.window){
+      check(!!out.bridge,'Gateway fehlt.');
+      out.window=true;
+      out.timezone=text(s.timezone||'UTC');
+    }
     check([out.home,out.motor,...(out.bridge?[out.bridge]:[])].every(v=>/^[a-zA-Z0-9:_-]+$/.test(v)),'Haus- und Modul-ID prüfen.');
   }else{
     out.port=integer(s.port,1,65535);

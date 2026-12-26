@@ -2,8 +2,14 @@ import path from 'node:path';
 import {dir,read,atomic} from '../storage.mjs';
 import {describe,poll} from './sources.mjs';
 
+import {VeluxError,signer,windowStore,pairLocal} from './velux-window.mjs';
 const file=path.join(dir,'velux.json');
-class VeluxError extends Error {}
+function checked(result){
+  if(!result||result.error||result.body?.errors?.length||result.errors?.length)
+    throw new VeluxError('VELUX hat die Anfrage abgelehnt. Gateway und Sperren prüfen.');
+  return result;
+}
+const isWindow=m=>String(m?.velux_type||m?.states?.velux_type||'').toLowerCase()==='window';
 function settings(){
   let stored={};
   try{stored=read(file)}catch(e){if(e.code!=='ENOENT')throw new VeluxError('data/velux.json prüfen.')}
@@ -18,8 +24,7 @@ async function request(endpoint,options){
     redirect:'error',signal:AbortSignal.timeout(6000)});
   if(!res.ok)throw new VeluxError('VELUX '+(endpoint==='oauth2/token'?'Anmeldung':'Abfrage')+' fehlgeschlagen (HTTP '+res.status+').');
   const result=await res.json();
-  if(!result||result.error)throw new VeluxError('VELUX hat die Anfrage abgelehnt.');
-  return result;
+  return checked(result);
 }
 const valid=id=>typeof id==='string'&&/^[a-zA-Z0-9:_-]{1,80}$/.test(id);
 const label=(s,fallback)=>typeof s==='string'&&s.trim()?s.trim().replace(/[\x00-\x1f]/g,'').slice(0,60)||fallback:fallback;
@@ -29,7 +34,8 @@ function position(m){
   const n=typeof raw==='string'&&raw.trim()?Number(raw):raw;
   return Number.isFinite(n)&&n>=0&&n<=100?100-n:null;
 }
-export function account(load,save,call=request){
+export function account(load,save,call=request,keys=windowStore()){
+  const signPosition=signer();
   let session,refresh;
   const pending=new Map();
   async function login(auth,grant){
@@ -81,14 +87,19 @@ export function account(load,save,call=request){
       if(!valid(house?.id)||!Array.isArray(house.modules))continue;
       const motors=house.modules.filter(m=>m?.type?.toUpperCase()==='NXO'&&valid(m.id));
       if(!motors.length)continue;
+      const gateways=house.modules.filter(m=>m?.type==='NXG'&&valid(m.id));
       let states;
       try{states=await modules(house.id,next.token)}
       catch{warnings.push('Hausstatus nicht verfügbar.');states=new Map()}
       for(const m of motors){
         if(motors.filter(x=>x.id===m.id).length!==1)continue;
         const live=states.get(m.id);
-        const bridge=live?.bridge||m.bridge||house.bridge_id||house.gateway_id||house.bridgeId||house.gatewayId;
+        const bridge=live?.bridge||m.bridge||house.bridge_id||house.gateway_id||house.bridgeId||house.gatewayId||(gateways.length===1?gateways[0].id:null);
+        const window=isWindow(m)||isWindow(live);
+        const timezone=label(house.timezone,'UTC');
         devices.push({home:house.id,house:label(house.name,house.id),motor:m.id,
+          window,timezone,paired:!!(valid(bridge)&&keys.find(house.id,bridge)),
+          veluxType:label(m.velux_type||live?.velux_type,''),
           name:label(m.name,'VELUX '+m.id.slice(-5)),position:position(live),
           ...(valid(bridge)?{bridge}:{})});
       }
@@ -108,23 +119,51 @@ export function account(load,save,call=request){
     const m=(await pending.get(home)).get(motor);
     const pos=position(m);
     if(pos===null)throw new VeluxError('VELUX Position fehlt');
-    return {position:pos,bridge:m.bridge||bridge};
+    return {position:pos,bridge:m.bridge||bridge,window:isWindow(m)};
   }
   async function move(source,type,value){
     const {home,motor}=source;
-    const {position,bridge}=await status(source);
+    const {position,bridge,window}=await status(source);
     const {token,sign}=await access();
     if(!sign||!valid(bridge))throw new VeluxError('VELUX Bridge oder sign_key_id fehlt');
     const target=type===15?value:[0,100,position][value];
     if(!Number.isFinite(target)||target<0||target>100)throw Error('Ungültige Position');
-    const mod={bridge,id:motor,target_position:100-target,nonce:0,sign_key_id:sign};
-    await call('syncapi/v1/setstate',{headers:{Authorization:'Bearer '+token,home_id:home,'Content-Type':'application/json'},
-      body:JSON.stringify({home:{id:home,modules:[mod]},app_version:'1.6.1'})});
+    const payload={home:{id:home},app_version:'1.6.1'};
+    if(window||source.window){
+      if(!source.window)throw new VeluxError('Fenster zuerst im VELUX-Modul freigeben.');
+      if(source.bridge!==bridge)throw new VeluxError('Fenster gehört zu einem anderen Gateway.');
+      const pair=keys.find(home,bridge);
+      if(!pair)throw new VeluxError('Bitte zuerst das VELUX-Gateway koppeln.');
+      payload.app_type='app_velux';
+      payload.app_version='791304000';
+      payload.home.timezone=source.timezone||'UTC';
+      payload.home.modules=[signPosition(pair,motor,bridge,Math.round(100-target))];
+    }else{
+      payload.home.modules=[{bridge,id:motor,target_position:100-target,nonce:0,sign_key_id:sign}];
+    }
+    checked(await call('syncapi/v1/setstate',{headers:{Authorization:'Bearer '+token,home_id:home,'Content-Type':'application/json'},
+      body:JSON.stringify(payload)}));
     return {position,target};
   }
-  return {status,move,discover};
+  async function begin(home,bridge){
+    const {token}=await access();
+    checked(await call('api/setstate',{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({home:{id:home,modules:[{id:bridge,retrieve_key:true}]}})}));
+  }
+  return {status,move,discover,begin};
 }
 const client=account(settings,auth=>atomic(file,JSON.stringify(auth,null,2)));
+export async function startPair({home,bridge}){
+  try{await client.begin(home,bridge);return {ok:true}}
+  catch(e){return {error:e instanceof VeluxError?e.message:'Kopplung konnte nicht gestartet werden.'}}
+}
+export async function finishPair({home,bridge,ip}){
+  try{
+    const pair=await pairLocal(ip);
+    windowStore().save(home,bridge,pair);
+    return {ok:true};
+  }catch(e){return {error:e instanceof VeluxError?e.message:'Kopplung fehlgeschlagen. Gateway und Tastendruck prüfen.'}}
+}
 export async function scanVelux(input,config){
   try{return await client.discover(input,(config.devices||[]).filter(d=>d.module==='velux').map(d=>d.source))}
   catch(e){return {error:e instanceof VeluxError?e.message:'VELUX nicht erreichbar. Internet und App-Zugang prüfen.'}}
