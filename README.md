@@ -1,8 +1,8 @@
-# vHiH Manager · Alpha 6.4
+# vHiH Manager · Alpha 6.5
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
-**Neu in Alpha 6.4** · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-63)
+**Neu in Alpha 6.5** · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-64)
 
 ![Modulübersicht mit Testlicht](docs/manager.png)
 
@@ -17,13 +17,13 @@ Bei einer Neuinstallation den folgenden Installationsblock mit **`bash install.s
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 6.3
+## Update von Alpha 1 bis 6.4
 
-Kopiere `vhih-manager-alpha6.4.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha6.5.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha6.4.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha6.5.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -35,7 +35,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha6.4.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha6.5.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -93,33 +93,35 @@ Der Eintrag `mqtt:IP:Port` gilt für den Eingangsbroker. Verwende einen eigenen 
 
 **MotionBlinds einrichten**
 
-1. Unter **Module → MotionBlinds → Gateway anlegen** die IPv4-Adresse des Gateways und seinen festen Secretcode eintragen. Im vorhandenen HTTP-Panel den Code nur im vertrauenswürdigen Heimnetz eingeben.
+1. Unter **Module → MotionBlinds → Gateway anlegen** die IPv4-Adresse des Gateways und seinen festen Secretcode eintragen oder den Node-RED-Zugang wählen. Im vorhandenen HTTP-Panel den Code nur im vertrauenswürdigen Heimnetz eingeben.
 2. **Geräte abfragen** lädt die Motoren des Gateways. Der Manager versucht, die Position von bis zu sechs Motoren zu lesen. Für die Übernahme muss mindestens einer antworten. Die Abfrage bewegt keinen Motor.
 3. Ein oder mehrere Rollos auswählen und jeweils einen eindeutigen Namen vergeben. Die MAC kommt direkt vom Gateway. Schon vorhandene Geräte sind gekennzeichnet. Die Auswahl ist zehn Minuten gültig.
 4. Übertragungsweg wählen und **Geräte übernehmen** anklicken. Die ausgewählten Motoren erhalten jeweils eine eigene Geräte-ID. Der Dienst startet einmal neu. Die Anbindung kann danach pro Gerät geändert werden.
 
-**Schlüssel und Token** · Verwende den festen Secret Key des Gateways wie in SHB. Der Manager liest das Feld `token` aus `GetDeviceListAck` und berechnet damit den `accessToken` für `ReadDevice` und `WriteDevice`. Ab Alpha 6.3 wird der Secretcode wie in SHB als UTF-8 auf 16 Byte begrenzt und bei Bedarf mit Nullbytes aufgefüllt. Einen fertigen accessToken hier nicht eintragen. Positionsangaben in `currentPosition` oder `position` werden als Zahl oder Zahlen-Text akzeptiert. Eine fehlende Position ist kein Nachweis für einen falschen Schlüssel.
+**Node-RED · Access Token** · Wähle diesen Zugang für einen fertigen 32-stelligen Hex-Wert aus dem Feld `access_token` des Inject-Knotens. Der Manager sendet ihn direkt an die Gateway-IP, beim Lesen als `AccessToken`, beim Fahren als `accessToken`. Er verwendet UDP 33465 und eine 13-stellige Millisekunden-ID. Falls der Token ungültig wird, muss er erneuert werden. Bei gespeichertem Zugang das Feld leer lassen.
+
+**Schlüssel und Token im Standardmodus** · Verwende den festen Secret Key des Gateways wie in SHB. Der Manager liest das Feld `token` aus `GetDeviceListAck` und berechnet damit den `accessToken` für `ReadDevice` und `WriteDevice`. Ab Alpha 6.3 wird der Secretcode wie in SHB als UTF-8 auf 16 Byte begrenzt und bei Bedarf mit Nullbytes aufgefüllt. Einen fertigen accessToken hier nicht eintragen. Positionsangaben in `currentPosition` oder `position` werden als Zahl oder Zahlen-Text akzeptiert. Eine fehlende Position ist kein Nachweis für einen falschen Schlüssel.
 
 Der Manager speichert den Code erst bei der Übernahme unter `motion:IP` in `data/modules.json`. Bei späteren Abfragen desselben Gateways das Codefeld leer lassen. Ein geänderter Code gilt nach Bestätigung für alle zugehörigen Motoren. Bisherige Einträge aus Alpha 5 bleiben erhalten. Zum Aktualisieren eines eingerichteten Gateways **Bearbeiten** öffnen, den Code eingeben, erneut abfragen und den bisherigen Motor auswählen.
 
 ![Geräteauswahl am simulierten MotionBlinds-Gateway](docs/motionblinds.png)
 
-Unterstützt wird der Motortyp `10000000`. Die Bridge muss vom Container über UDP 32100 erreichbar sein. Antworten werden auf UDP 32200 empfangen. Der Manager fragt Position und verfügbare Akkuspannung alle 15 Sekunden ab. Stelle sicher, dass kein zweiter Dienst die Antworten auf diesem Port belegt.
+Unterstützt wird der Motortyp `10000000`. Die Bridge muss vom Container über UDP 32100 erreichbar sein. Antworten werden auf UDP 32200 oder im Node-RED-Modus auf UDP 33465 empfangen. Der Manager fragt Position und verfügbare Akkuspannung alle 15 Sekunden ab. Stelle sicher, dass kein zweiter Dienst die Antworten auf diesem Port belegt.
 
 #### UDP-Diagnose
 
 Alpha 6.2 erkennt Motor-IDs mit 12 oder 16 Hexadezimalstellen. Die letzten vier Stellen einer langen Kennung bleiben erhalten. So werden zwei Motoren am selben Gateway getrennt verwaltet. Der Manager bündelt gleichzeitige Geräteabfragen pro Gateway. Das ermöglicht die Zuordnung von Antworten ohne `msgID` auch dann, wenn mehrere Rollos gleichzeitig abgefragt werden. Die Positionsabfragen bleiben pro Motor getrennt.
 
-Der Manager sendet von seinem lokalen UDP-Port 32200 an Port 32100 des Gateways. Alpha 6.4 verwendet eine 17-stellige Nachrichten-ID im Format `YYYYMMDDhhmmssSSS` und zeigt den Empfangsport in der Motorliste an. Auf Port 32101 sind zusätzlich direkte Antworten möglich, wenn kein anderer Dienst den Port belegt. Bei einem Konflikt versucht der Manager dort nur Multicast. Siehe [MotionBlinds API, Seite 26](https://loxone-website-prod.nbg1.your-objectstorage.com/uploads/sites/9/2021/08/Motion-Blind-API.pdf#page=26). Ab Alpha 6.1 reserviert er den lokalen Antwortport 32200 exklusiv und hört zusätzlich auf Multicast 238.0.0.18 an Port 32101, sofern verfügbar. Leseantworten ohne Nachrichten-ID werden nur bei eindeutiger Zuordnung zum Gateway und zur Anfrage akzeptiert. Fahrbefehle brauchen weiterhin eine passende Bestätigung.
+Im Standardmodus sendet der Manager von seinem lokalen UDP-Port 32200 an Port 32100 des Gateways. Der Standardmodus verwendet eine 17-stellige Nachrichten-ID im Format `YYYYMMDDhhmmssSSS` und zeigt den Empfangsport in der Motorliste an. Auf Port 32101 sind zusätzlich direkte Antworten möglich, wenn kein anderer Dienst den Port belegt. Bei einem Konflikt versucht der Manager dort nur Multicast. Siehe [MotionBlinds API, Seite 26](https://loxone-website-prod.nbg1.your-objectstorage.com/uploads/sites/9/2021/08/Motion-Blind-API.pdf#page=26). Ab Alpha 6.1 reserviert er den jeweiligen lokalen Antwortport exklusiv und hört zusätzlich auf Multicast 238.0.0.18 an Port 32101, sofern verfügbar. Leseantworten ohne Nachrichten-ID werden nur bei eindeutiger Zuordnung zum Gateway und zur Anfrage akzeptiert. Bei abweichender 17-stelliger ID kann der Manager eine gültige Positionsmeldung vom Gateway-Port 32100 auf dem eigenen Antwortport übernehmen, wenn genau eine Leseanfrage für diesen Motor offen ist. Eine passende Antwort hat für 250 ms Vorrang. Fahrbefehle brauchen weiterhin eine passende Bestätigung.
 
 Bei parallel laufendem SHB oder Node-RED auf dem Pi prüfen, welche Dienste denselben Netzwerkbereich verwenden.
 
 ```bash
 sudo docker inspect -f '{{.Name}}  {{.HostConfig.NetworkMode}}' $(sudo docker ps -q)
-sudo ss -lunp | grep -E ':(32101|32200)([[:space:]]|$)'
+sudo ss -lunp | grep -E ':(32101|32200|33465)([[:space:]]|$)'
 ```
 
-Der zweite Befehl zeigt die Sockets im Netzwerkbereich des Hosts. Bei `host` teilen sich Container die Ports mit dem Pi. Der Manager mit eigener Macvlan-IP nutzt einen getrennten Netzwerkbereich. Im DHCP-Modus teilt sich der Manager diesen mit dem DHCP-Container. Ein belegter Port im Host allein beweist dann keinen Konflikt. Das Panel unterscheidet eine belegte 32200 von einer Zeitüberschreitung und einer abweichenden Nachrichten-ID.
+Der zweite Befehl zeigt die Sockets im Netzwerkbereich des Hosts. Bei `host` teilen sich Container die Ports mit dem Pi. Der Manager mit eigener Macvlan-IP nutzt einen getrennten Netzwerkbereich. Im DHCP-Modus teilt sich der Manager diesen mit dem DHCP-Container. Ein belegter Port im Host allein beweist dann keinen Konflikt. Das Panel unterscheidet einen belegten Antwortport von einer Zeitüberschreitung und einer abweichenden Nachrichten-ID.
 
 **VELUX ACTIVE** ist experimentell und benötigt Internet sowie eigene, gültige API-Zugangsdaten. Die Alpha übernimmt keine App-Schlüssel aus dem alten Archiv. Wer nur ein VELUX-Kontopasswort hat, kann dieses Modul damit noch nicht einrichten. Für ein Konto die Vorlage privat auf dem Pi ausfüllen.
 

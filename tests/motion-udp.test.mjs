@@ -5,7 +5,7 @@ import dgram from 'node:dgram';
 import {transport} from '../src/modules/motion-udp.mjs';
 
 const host='192.168.1.31';
-function fake(t){
+function fake(t,nodeRed=false,timeout=50){
   const sockets={},sent=[];
   const client=transport(()=>{
     const socket=new EventEmitter();
@@ -14,10 +14,10 @@ function fake(t){
     socket.close=()=>{};
     socket.send=(data,port,address,done)=>{sent.push({data:JSON.parse(data),port,address,from:socket.port});done()};
     return socket;
-  },50);
+  },timeout,nodeRed);
   t.after(client.close);
   return {...client,sent,reply(port,payload,address=host){
-    sockets[port].emit('message',Buffer.from(JSON.stringify({payload})),{address});
+    sockets[port].emit('message',Buffer.from(JSON.stringify({payload})),{address,port:32100});
   }};
 }
 test('Antwort ohne ID auf dem Multicast-Port, nur vom richtigen Gateway',async t=>{
@@ -102,4 +102,35 @@ test('Statusabfrage von 32200 an 32100, Rückmeldung auf beiden Empfangsports mi
     assert.equal((await task).receivedPort,port);
   }
   assert.notEqual(sent[0].data.msgID,sent[1].data.msgID);
+});
+
+test('Eigener Gateway-Zeitstempel liefert nur eindeutige Positionswerte am Antwortport',async t=>{
+  const {exchange,reply,sent}=fake(t,false,600);
+  const mac='AABBCCDDEEFF0001';
+  const ask=()=>exchange(host,{msgType:'ReadDevice',mac});
+  const ack=(n,msgID='20261224120000123')=>({msgType:'ReadDeviceAck',mac,msgID,data:{position:n}});
+  const first=ask();
+  await Promise.resolve();
+  reply(32101,ack(77));
+  reply(32200,ack(150));
+  reply(32200,ack(23));
+  assert.deepEqual(await first,{statusOnly:true,receivedPort:32200,data:{position:23}});
+  const second=ask();
+  await Promise.resolve();
+  reply(32200,ack(23));
+  reply(32200,ack(28,'20261224120000125'));
+  reply(32200,ack(29,sent.at(-1).data.msgID));
+  assert.equal((await second).data.position,29);
+});
+
+test('Node-RED nutzt 33465 und 13 Stellen, fremde Fahrbestätigung wird abgewiesen',async t=>{
+  const {exchange,reply,sent}=fake(t,true);
+  const mac='AABBCCDDEEFF0001';
+  const task=exchange(host,{msgType:'WriteDevice',mac});
+  await Promise.resolve();
+  assert.equal(sent[0].from,33465);
+  assert.equal(sent[0].address,host);
+  assert.match(sent[0].data.msgID,/^\d{13}$/);
+  reply(33465,{msgType:'WriteDeviceAck',mac,msgID:'20261224120000123',data:{position:1}});
+  await assert.rejects(task,/Nachrichten-ID/);
 });

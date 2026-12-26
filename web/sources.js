@@ -129,10 +129,14 @@ function motionEditor(root,source){
     for(const ip of hosts)suggestions.append(new Option(ip,ip));
     address.append(suggestions);
   }
+  const access=make('label','Zugang'),mode=make('select');
+  mode.id='motionMode';
+  mode.append(new Option('Gespeichert oder Secretcode','auto'),new Option('Node-RED · Access Token','node-red'));
+  access.append(mode);
   const secret=make('label','Secretcode'),key=make('input');
   key.type='password';key.autocomplete='new-password';key.id='motionKey';
   secret.append(key);
-  main.append(address,secret);
+  main.append(address,access,secret);
   const search=make('button','Geräte abfragen','motionSearch');
   search.type='button';
   const notice=make('small');notice.setAttribute('role','status');
@@ -147,12 +151,15 @@ function motionEditor(root,source){
     seq++;controller?.abort();
     ticket=null;replace=false;rows=[];results.replaceChildren();
     search.disabled=false;
-    key.placeholder=hosts.includes(host.value)?'Gespeichert oder neu':'Gateway-Schlüssel';
-    notice.textContent=source?'Aktueller Motor · '+source.mac+' · Für Änderungen am Gateway erneut abfragen.':
-      'Bei gespeichertem Code das Feld leer lassen. Den festen Secretcode verwenden. Der accessToken wird automatisch berechnet.';
+    const direct=mode.value==='node-red';
+    secret.firstChild.textContent=direct?'Access Token':'Secretcode';
+    key.placeholder=direct?'32 Hex-Zeichen':hosts.includes(host.value)?'Gespeichert oder neu':'Gateway-Schlüssel';
+    notice.textContent=direct?'Den Wert access_token aus Node-RED verwenden. Bei gespeichertem Token leer lassen. Empfang über UDP 33465.':source?'Aktueller Motor · '+source.mac+' · Für Änderungen am Gateway erneut abfragen.':
+      'Für gespeicherte Zugänge das Feld leer lassen. Sonst den festen Secretcode eingeben.';
     $('formError').textContent='';
     refresh();
   }
+  mode.onchange=()=>{key.value='';invalidate()};
   host.oninput=key.oninput=invalidate;
   invalidate();
   function show(motor,verified){
@@ -197,7 +204,7 @@ function motionEditor(root,source){
     try{
       const response=await fetch('/api/motion/search',{method:'POST',redirect:'error',cache:'no-store',
         headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},signal:controller.signal,
-        body:JSON.stringify({host:host.value.trim(),key:key.value})});
+        body:JSON.stringify({host:host.value.trim(),key:key.value,mode:mode.value})});
       const data=await response.json();
       if(id!==seq||!root.contains(main))return;
       if(!response.ok)throw Error(data.error||'Gateway nicht erreichbar.');
@@ -224,7 +231,7 @@ function motionEditor(root,source){
       if(!motors.length)return false;
       payload.scan=ticket;payload.motors=motors;
       if(source)payload.source={host:host.value.trim(),mac:motors[0].mac};
-      if(replace)warnings.push('Der neue Secretcode ersetzt den gespeicherten Code für alle Motoren dieses Gateways.');
+      if(replace)warnings.push('Der neue Zugang ersetzt den gespeicherten Zugang für alle Motoren dieses Gateways.');
       return true;
     }
   };

@@ -5,9 +5,20 @@ export const macOf=value=>String(value).replace(/[:-]/g,'').toUpperCase();
 export const validMotorId=value=>/^[A-F0-9]{12}(?:[A-F0-9]{4})?$/.test(value);
 export class MotionError extends Error {}
 
-export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
+export function measuredPosition(data){
+  const raw=data?.currentPosition??data?.position;
+  const n=typeof raw==='string'&&raw.trim()?Number(raw):raw;
+  return Number.isFinite(n)&&n>=0&&n<=100?n:null;
+}
+
+export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nodeRed=false){
+  const localPort=nodeRed?33465:32200;
   let main,extra,serial=0,ready,secondary=false;
-  const pending=new Map();
+  const pending=new Map(),seen=new Set();
+  function remember(key){
+    seen.add(key);
+    if(seen.size>512)seen.delete(seen.values().next().value);
+  }
   function receive(bytes,peer,port){
     let reply;
     try{
@@ -23,17 +34,29 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
     // Never attribute another application's command acknowledgement to us.
     const request=matches.find(r=>r.id===id)||
       (!id&&matches.length===1&&matches[0].msgType!=='WriteDevice'?matches[0]:null);
+    const result=String(reply.actionResult??'').trim().toLowerCase();
+    const fingerprint=[peer.address,macOf(reply.mac),id].join('/');
     if(!request){
+      // Some gateways supply their own timestamp. Only use this as a status
+      // sample on the dedicated return port. Prefer a matching reply.
+      const candidate=matches[0];
+      if(matches.length===1&&candidate.msgType==='ReadDevice'&&candidate.mac&&
+        port===localPort&&peer.port===32100&&/^\d{17}$/.test(id)&&!pending.has(id)&&
+        !seen.has(fingerprint)&&(!result||result==='success')&&
+        measuredPosition(reply.data)!==null&&(!reply.deviceType||String(reply.deviceType)==='10000000')){
+        remember(fingerprint);
+        candidate.sample({data:reply.data,receivedPort:port,statusOnly:true});
+      }
       for(const r of matches){
         const size=/^\d{1,20}$/.test(id)?id.length+' Stellen':id?'anderes Format':'fehlt';
         r.mismatch='UDP '+port+' · '+r.msgType+'Ack · Nachrichten-ID '+(id?'weicht ab ('+size+')':'fehlt')+'.';
       }
       return;
     }
-    const result=String(reply.actionResult??'').trim().toLowerCase();
+    if(id&&request.msgType==='ReadDevice')remember(fingerprint);
     const error=result&&result!=='success'?new MotionError(
       /access.?token|invalid.?key|auth.?fail/.test(result)?
-        'Gateway lehnt den accessToken ab. Secretcode prüfen.':'Gateway hat die Anfrage abgelehnt.'):null;
+        'Gateway lehnt den accessToken ab. Zugang prüfen.':'Gateway hat die Anfrage abgelehnt.'):null;
     if(error)error.message='UDP '+port+' · '+error.message;
     request.finish(error,{...reply,receivedPort:port});
   }
@@ -50,17 +73,17 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
       udp.on('error',err=>{
         if(main!==udp)return;
         const error=new MotionError(err.code==='EADDRINUSE'?
-          'UDP 32200 ist bereits belegt. Andere MotionBlinds-Dienste auf derselben IP prüfen.':
-          'UDP 32200 konnte nicht geöffnet oder verwendet werden.');
+          'UDP '+localPort+' ist bereits belegt. Andere MotionBlinds-Dienste auf derselben IP prüfen.':
+          'UDP '+localPort+' konnte nicht geöffnet oder verwendet werden.');
         reject(error);
         for(const entry of pending.values())entry.finish(error);
         close();
       });
-      udp.on('message',(data,peer)=>receive(data,peer,32200));
-      udp.bind(32200,()=>{
+      udp.on('message',(data,peer)=>receive(data,peer,localPort));
+      udp.bind(localPort,()=>{
         if(main!==udp)return;
         try{udp.addMembership(group)}catch{/* unicast is still available */}
-        // Keep 32200 as the only source port. Listen for both reply paths
+        // Keep the main socket as the only source port. Listen for both reply paths
         // on 32101 if free, without taking unicast from another service.
         function listen(multicastOnly){
           const listener=extra=create({type:'udp4',reuseAddr:multicastOnly});
@@ -102,11 +125,16 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
     const udp=await open();
     return new Promise((resolve,reject)=>{
       serial=Math.max(Date.now(),serial+1);
-      const id=new Date(serial).toISOString().replace(/\D/g,'');
-      const entry={host,msgType:request.msgType,mac:request.mac?macOf(request.mac):undefined,id,finish};
+      const id=nodeRed?String(serial):new Date(serial).toISOString().replace(/\D/g,'');
+      let grace;
+      function sample(status){
+        if(!grace)grace=setTimeout(()=>finish(null,status),250);
+      }
+      const entry={sample,host,msgType:request.msgType,mac:request.mac?macOf(request.mac):undefined,id,finish};
       const timer=setTimeout(()=>finish(new MotionError(entry.mismatch||
-        'Keine passende Antwort auf UDP 32200. UDP 32101: '+(secondary||'nicht verfügbar')+'.')),timeout);
+        'Keine passende Antwort auf UDP '+localPort+'. UDP 32101: '+(secondary||'nicht verfügbar')+'.')),timeout);
       function finish(err,reply){
+        clearTimeout(grace);
         clearTimeout(timer);
         pending.delete(id);
         if(err)reject(err);else resolve(reply);

@@ -106,3 +106,22 @@ test('SHB Server 0.20.31 Referenzwert und bestätigte Positionsformate',async()=
   for(const raw of ['',null,false,'unknown',-1,101])assert.equal(measuredPosition({currentPosition:raw}),null);
   assert.equal(measuredPosition({targetPosition:5}),null);
 });
+
+test('Node-RED sendet den fertigen Token je nach Befehl mit passender Schreibweise',async()=>{
+  const {motionRequest}=await import('../src/modules/motionblinds.mjs');
+  const mode='node-red',token='AB'.repeat(16);
+  const setup=motionSetup({keyFor:()=>token,modeFor:()=>mode});
+  await assert.rejects(setup.search({host,key,mode},()=>assert.fail()),/32 Hex/);
+  const send=async(ip,q)=>{
+    assert.equal(ip,host);
+    if(q.msgType==='GetDeviceList')return {data:list.data};
+    const write=q.msgType==='WriteDevice';
+    assert.equal(q.AccessToken,write?undefined:token);
+    assert.equal(q.accessToken,write?token:undefined);
+    return {data:{position:55}};
+  };
+  const found=await setup.search({host,key:''},args=>discoverMotion(args,send));
+  assert.ok(found.token);
+  assert.ok(!JSON.stringify(found).includes(token));
+  await motionRequest({host,mode,mac:motors[0].mac},token,{targetPosition:75},send);
+});

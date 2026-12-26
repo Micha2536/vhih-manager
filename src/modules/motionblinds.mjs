@@ -1,12 +1,22 @@
-import {transport,macOf,validMotorId,MotionError} from './motion-udp.mjs';
+import {transport,measuredPosition,macOf,validMotorId,MotionError} from './motion-udp.mjs';
 import {createCipheriv} from 'node:crypto';
 import {credentials,describe,poll} from './sources.mjs';
 
-const {exchange,close}=transport();
+const standard=transport(),nodeRed=transport(undefined,3500,true);
+function client(mode){return mode==='node-red'?nodeRed:standard}
+function auth(mode,key,list,write=false){
+  if(mode!=='node-red')return {accessToken:accessTokenFor(list.token,key)};
+  if(!/^[a-fA-F0-9]{32}$/.test(key))throw new MotionError('Access Token prüfen.');
+  return write?{accessToken:key}:{AccessToken:key};
+}
+function requestSaved(source,data){
+  const {key,mode}=credentials('motion:'+source.host);
+  return motionRequest({...source,mode},key,data);
+}
 export async function scanMotion(args){
   try{return await discoverMotion(args)}
   catch(e){return {error:e instanceof MotionError?e.message:'Antwort des Gateways konnte nicht verarbeitet werden.'}}
-  finally{close()}
+  finally{client(args.mode).close()}
 }
 // Same wire representation as the SHB Swift adapter and SHB Server.
 // The gateway supplies a UTF-8 token, even when it looks like hex.
@@ -18,18 +28,14 @@ export function accessTokenFor(token,secret){
   const cipher=createCipheriv('aes-128-ecb',key,null);
   return Buffer.concat([cipher.update(token,'utf8'),cipher.final()]).subarray(0,16).toString('hex').toUpperCase();
 }
-export function measuredPosition(data){
-  const raw=data?.currentPosition??data?.position;
-  const n=typeof raw==='string'&&raw.trim()?Number(raw):raw;
-  return Number.isFinite(n)&&n>=0&&n<=100?n:null;
-}
+export {measuredPosition};
 // Compare normalized IDs but preserve the exact hex case used by the gateway.
 function motorAddress(list,mac){
   const entry=list.data.find(d=>String(d?.deviceType)==='10000000'&&macOf(d.mac)===mac);
   if(!entry)throw Error('Motor fehlt');
   return entry.mac.replace(/[:-]/g,'');
 }
-export async function discoverMotion({host,key},send=exchange){
+export async function discoverMotion({host,key,mode},send=client(mode).exchange){
   if(typeof key!=='string'||!key.trim())throw Error('Secretcode prüfen');
   const list=await send(host,{msgType:'GetDeviceList'});
   if(!Array.isArray(list?.data))throw Error('Geräteliste fehlt');
@@ -43,15 +49,16 @@ export async function discoverMotion({host,key},send=exchange){
   const devices=[...motors.values()];
   if(!devices.length)return {devices,verified:false};
   // GetDeviceList alone does not authenticate. Check by reading, never moving a motor.
-  const accessToken=accessTokenFor(list.token,key);
+  const fields=auth(mode,key,list);
   let verified=false;
   // Serialize reads like SHB. Bound the total time to the panel's IPC timeout.
   const deadline=Date.now()+6700;
   for(const motor of devices.slice(0,6)){
     if(Date.now()>deadline)break;
     try{
-      const reply=await send(host,{msgType:'ReadDevice',deviceType:'10000000',mac:motorAddress(list,motor.mac),accessToken});
+      const reply=await send(host,{msgType:'ReadDevice',deviceType:'10000000',mac:motorAddress(list,motor.mac),...fields});
       if(reply?.receivedPort)motor.port=reply.receivedPort;
+      if(reply?.statusOnly)motor.issue='Positionsmeldung mit eigener Gateway-ID.';
       const pos=measuredPosition(reply?.data);
       if(pos===null)motor.issue='ReadDeviceAck ohne gültige Position.';
       else{motor.position=pos;verified=true}
@@ -61,12 +68,11 @@ export async function discoverMotion({host,key},send=exchange){
   }
   return {devices,verified};
 }
-export async function motionRequest({host,mac},key,data,send=exchange){
+export async function motionRequest({host,mac,mode},key,data,send=client(mode).exchange){
   if(typeof key!=='string'||!key.trim())throw Error('Bridge-Schlüssel fehlt');
   const list=await send(host,{msgType:'GetDeviceList'});
   if(!Array.isArray(list?.data))throw Error('Geräteliste fehlt');
-  const accessToken=accessTokenFor(list.token,key);
-  return send(host,{msgType:data?'WriteDevice':'ReadDevice',deviceType:'10000000',mac:motorAddress(list,mac),accessToken,data});
+  return send(host,{msgType:data?'WriteDevice':'ReadDevice',deviceType:'10000000',mac:motorAddress(list,mac),...auth(mode,key,list,!!data),data});
 }
 export function motionCommand(type,value){
   return type===15?{targetPosition:value}:{operation:[1,0,2][value]};
@@ -76,7 +82,7 @@ export default {
   start(ctx){
     const s=ctx.device.source;
     return poll(ctx,15,async()=>{
-      const {data}=await motionRequest(s,credentials('motion:'+s.host).key);
+      const {data}=await requestSaved(s);
       const position=measuredPosition(data);
       if(position===null)throw Error('Position fehlt');
       ctx.emit(15,position);
@@ -86,6 +92,6 @@ export default {
   },
   async handleCommand({device,attribute,value}){
     const s=device.source;
-    await motionRequest(s,credentials('motion:'+s.host).key,motionCommand(attribute.type,value));
+    await requestSaved(s,motionCommand(attribute.type,value));
   }
 };
