@@ -34,6 +34,9 @@ export function normalize(module,input,previous){
     out.host=s.host;
   }
   if(module==='motionblinds'){
+    const voltageType=s.voltageType??previous?.voltageType??45;
+    check([3,45,195].includes(voltageType),'Anzeige der Akkuspannung prüfen.');
+    if(voltageType!==45)out.voltageType=voltageType;
     out.mac=macOf(text(s.mac));
     check(validMotorId(out.mac),'Motor-ID mit 12 oder 16 Hexadezimalstellen angeben.');
   }else if(module==='velux'){
@@ -95,7 +98,7 @@ export function describe(device){
     {name:'Position',type:15,max:100,unit:module==='motionblinds'?'%25':'%',writable:true},
     {name:'Auf / Ab / Stopp',type:135,max:module==='motionblinds'?4:2,commandMax:2,initial:2,writable:true}
   ];
-  if(module==='motionblinds')attributes.push({name:'Akkuspannung',type:195,max:100,step:0.01,unit:'V'});
+  if(module==='motionblinds')attributes.push({name:'Akkuspannung',type:195,writable:false,max:100,step:0.01,unit:'V'});
   // Match the SHB shutter representation without changing existing attribute IDs.
   return {device,profile:2004,image:module==='motionblinds'?'nodeicon_shutter':'default',attributes};
 }

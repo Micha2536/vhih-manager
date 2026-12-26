@@ -196,7 +196,10 @@
     if(extra?.prepare&&!extra.prepare(payload,warnings))return;
     if(editing){
       if(originalRoute!==payload.route)warnings.push((originalRoute==='mqtt'?'Die MQTT-Anmeldung wird entfernt. ':'')+'homee übernimmt IDs und Automationen beim Wechsel nicht automatisch.');
-      if(editing.source&&JSON.stringify(payload.source)!==JSON.stringify(editing.source)){
+      const changedTarget=payload.module==='motionblinds'
+        ?payload.source.host!==editing.source.host||payload.source.mac!==editing.source.mac
+        :JSON.stringify(payload.source)!==JSON.stringify(editing.source);
+      if(editing.source&&changedTarget){
         warnings.push('Die Geräte-ID bleibt bestehen. Geänderte Ziele gelten auch für bisherige Befehle. Bitte Zuordnung und Automationen prüfen.');
       }
       if(editing.ip){

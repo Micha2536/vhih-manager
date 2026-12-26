@@ -146,21 +146,42 @@ export default class HomeeAPI extends EventEmitter {
     this.server.on('error',err=>{console.error('homee API',err.code);process.exit(1)});
     this.server.listen(7681,'0.0.0.0',()=>discover(this.homeeID));
   }
-  send(data) {
+  // The text unit carries the display string in data. Keep numeric values
+  // intact for the API, and never modify the shared panel/MQTT model.
+  hihAttribute(a){
+    if(a.type!==195)return a;
+    const type=this.motionTypes?.get(a.node_id);
+    if(type===3)return {...a,type,name:'Accuspannung',unit:'V'};
+    if(type!==45)return a;
+    const volts=a.current_value;
+    const data=Number.isFinite(volts)&&volts>0?volts.toFixed(2).replace('.',',')+' V':'–';
+    return {...a,type,name:'Accuspannung',unit:'text',data};
+  }
+  hihNode(node){
+    return this.motionTypes?.has(node.id)
+      ?{...node,attributes:node.attributes.map(a=>this.hihAttribute(a))}:node;
+  }
+  send(event) {
+    if(typeof event==='string')event=JSON.parse(event);
+    const value=event.attribute?{...event,attribute:this.hihAttribute(event.attribute)}:
+      event.node?{...event,node:this.hihNode(event.node)}:event;
+    const data=JSON.stringify(value);
     let toolData;
     for(const ws of this.wss.clients){
       if(ws.readyState!==WebSocket.OPEN)continue;
       if(!ws.isHomeeTool){ws.send(data);continue;}
-      toolData??=JSON.stringify(toolEvent(JSON.parse(data)));
+      toolData??=JSON.stringify(toolEvent(value));
       ws.send(toolData);
     }
   }
-  setNodes(nodes) {
+  setNodes(nodes,motionTypes=new Map()) {
+    this.motionTypes=motionTypes;
     this.nodes = nodes;
   }
 
   nodesFor(ws){
-    return ws.isHomeeTool ? [toolSystem,...this.nodes.map(toolNode)] : this.nodes;
+    const nodes=this.nodes.map(node=>this.hihNode(node));
+    return ws.isHomeeTool ? [toolSystem,...nodes.map(toolNode)] : nodes;
   }
 
   sendInventory(ws,query,payload){

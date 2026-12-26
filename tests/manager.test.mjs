@@ -158,9 +158,12 @@ test('HiH liefert beide Rollos mit stabilen IDs über GET:Nodes und GET:all', {t
     assert.deepEqual(nodes.map(n=>n.id),[10005,10006]);
     for(const n of nodes){
       assert.equal(n.profile,2004);
+      const voltage=n.attributes[2];
+      assert.deepEqual([voltage.name,voltage.unit,voltage.editable,voltage.step_value],['Accuspannung','text',0,0.01]);
+      assert.equal(voltage.data,'–');
       assert.equal(n.image,'nodeicon_shutter');
       assert.equal(decodeURIComponent(n.attributes[0].unit),'%');
-      assert.deepEqual(n.attributes.map(a=>[a.id,a.node_id,a.type]),[15,135,195].map((type,i)=>[n.id*10+i+1,n.id,type]));
+      assert.deepEqual(n.attributes.map(a=>[a.id,a.node_id,a.type]),[15,135,45].map((type,i)=>[n.id*10+i+1,n.id,type]));
     }
   }
   proc.send({id:99,view:'events'});

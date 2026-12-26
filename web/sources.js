@@ -136,7 +136,13 @@ function motionEditor(root,source){
   const secret=make('label','Secretcode'),key=make('input');
   key.type='password';key.autocomplete='new-password';key.id='motionKey';
   secret.append(key);
-  main.append(address,access,secret);
+  const voltageLabel=make('label','Akkuspannung in HiH'),voltage=make('select');
+  voltage.id='motionVoltage';
+  voltage.append(new Option('Software-Version · Text','45'),new Option('Aktueller Verbrauch · V','3'),
+    new Option('Spannung · V','195'));
+  voltage.value=String(source?.voltageType??45);
+  voltageLabel.append(voltage);
+  main.append(address,access,secret,voltageLabel);
   const search=make('button','Geräte abfragen','motionSearch');
   search.type='button';
   const notice=make('small');notice.setAttribute('role','status');
@@ -226,7 +232,14 @@ function motionEditor(root,source){
     get:()=>source,
     prepare(payload,warnings){
       if(submit.disabled)return false;
-      if(!ticket)return !!source;
+      payload.voltageType=Number(voltage.value);
+      if(payload.voltageType===3&&source?.voltageType!==3)
+        warnings.push('homee kann die Spannung bei der Verbrauchsauswertung mitzählen.');
+      if(!ticket){
+        if(!source)return false;
+        payload.source={...source,voltageType:payload.voltageType};
+        return true;
+      }
       const motors=rows.filter(r=>r.box.checked).map(r=>({mac:r.mac,name:source?payload.name:r.name.value.trim()}));
       if(!motors.length)return false;
       payload.scan=ticket;payload.motors=motors;

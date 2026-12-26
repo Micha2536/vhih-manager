@@ -63,7 +63,7 @@ export function motionSetup(settings=gatewaySettings()){
     for(const motor of input.motors){
       if(!scan.macs.has(motor.mac))throw Error('Motor gehört nicht zu diesem Gateway.');
       updated=changeDevice(updated,{action:edit?'edit':'add',module:'motionblinds',id:input.id,
-        name:motor.name,source:{host:scan.host,mac:motor.mac},route:input.route,write:input.write});
+        name:motor.name,source:{host:scan.host,mac:motor.mac,voltageType:input.voltageType},route:input.route,write:input.write});
     }
     updated.revision=(config.revision||0)+1;
     return {updated,commit(save){

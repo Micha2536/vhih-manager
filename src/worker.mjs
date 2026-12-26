@@ -38,7 +38,7 @@ async function start(){
   let mqtt;
   function send(value,origin){
     const id=value.attribute?.node_id??value.node?.id;
-    if(route(id)==='hih')api?.send(JSON.stringify(value));
+    if(route(id)==='hih')api?.send(value);
     if(route(id)==='mqtt')mqtt?.publish(id);
     monitor.update(value,origin);
   }
@@ -52,8 +52,9 @@ async function start(){
   monitor.ready(model);
   control=runtime.control;
   if(api){
-    api.setNodes(nodes);
-    const motors=new Set(model.entries.filter(e=>e.kind==='motionblinds').map(e=>e.node.id));
+    const motors=new Map((config.devices||[]).filter(d=>d.module==='motionblinds')
+      .map(d=>[d.id,d.source.voltageType??45]));
+    api.setNodes(nodes,motors);
     api.on('inventory-sent',(query,list,sender)=>{
       const ids=list.filter(n=>motors.has(n.id)).map(n=>'#'+n.id);
       const detail=ids.length?ids.slice(0,12).join(', ')+(ids.length>12?' …':''):'keine';

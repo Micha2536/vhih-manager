@@ -100,6 +100,11 @@ test('MotionBlinds adressiert nur den Motor im Gateway und exportiert einen Antr
   const runtime=model(cfg),row=runtime.entries[0];
   const d=discovery(row,runtime.controls.get(row.node.id),'uid',true);
   assert.equal(d.config.components.cover.position_open,0);
+  const voltage=row.node.attributes.find(a=>a.type===195);
+  const component=d.config.components['a'+voltage.id];
+  assert.equal(component.device_class,'voltage');
+  assert.equal(component.unit_of_measurement,'V');
+  assert.equal(component.name,'Akkuspannung');
   assert.deepEqual(decode(Buffer.from('STOP'),{},'motionblinds'),{135:2});
   assert.deepEqual(decode(Buffer.from('37'),{},'motionblinds',true),{15:37});
   assert.throws(()=>decode(Buffer.from('137'),{},'motionblinds',true));
@@ -167,4 +172,18 @@ test('HiH und Panel verwenden dieselbe Motorinstanz, MQTT folgt und Statuscodes 
   assert.equal((await panel(135,4)).status,409);
   assert.deepEqual(writes,[{operation:0},{operation:1},{targetPosition:100}]);
   assert.deepEqual(sent.filter(a=>a.id===direction.id).map(a=>a.current_value),[0,4,3,0,4,1]);
+});
+
+test('HiH-Spannungsanzeige lässt sich am gleichen Motor umstellen',()=>{
+  const source={host,mac:'AABBCCDDEEFF0001'};
+  let cfg=add('motionblinds',source);
+  const id=cfg.devices[0].id;
+  const edit=voltageType=>changeDevice(cfg,{action:'edit',module:'motionblinds',id,name:'Test',source:{...source,voltageType}});
+  for(const type of [3,195,45]){
+    cfg=edit(type);
+    assert.equal(cfg.devices[0].source.voltageType??45,type);
+    assert.equal(cfg.devices[0].id,id);
+    assert.equal(model(cfg).entries[0].node.attributes[2].type,195);
+  }
+  assert.throws(()=>edit(999),/Akkuspannung/);
 });

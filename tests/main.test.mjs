@@ -276,3 +276,38 @@ test('Live-Log unterscheidet zwei WebSockets derselben IP und ordnet Befehle zu'
   assert.equal(monitor.snapshot('status').clients,1);
   assert.ok(!JSON.stringify(monitor.snapshot('events')).includes(token));
 });
+
+test('HiH überträgt Rollo-Spannung in Liste, Einzelgerät und Live-Updates ohne Modelländerung',async t=>{
+  const token=randomBytes(32).toString('hex');
+  const app=new HomeeAPI(identity,{identity:{uid:'demo',token},creds:{homee:'demo-login'}});
+  const voltage={id:100053,node_id:10005,type:195,name:'Akkuspannung',unit:'V',current_value:12.34,editable:0};
+  const motor={id:10005,profile:2004,attributes:[voltage]};
+  const sensor={id:10006,attributes:[{...voltage,id:100063,node_id:10006}]};
+  app.setNodes([motor,sensor],new Map([[motor.id,45]]));
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  t.after(()=>app.server.close());
+  const ws=new WebSocket('ws://127.0.0.1:'+app.server.address().port+'/connection?access_token='+token);
+  t.after(()=>ws.terminate());
+  await once(ws,'open');
+  const read=async()=>JSON.parse((await once(ws,'message'))[0]);
+  const check=a=>assert.deepEqual(a,{...voltage,type:45,unit:'text',name:'Accuspannung',
+    data:voltage.current_value===12.34?'12,34 V':'11,87 V'});
+  ws.send('GET:nodes/10005');
+  check((await read()).node.attributes[0]);
+  voltage.current_value=11.87;
+  app.send({attribute:voltage});
+  check((await read()).attribute);
+  app.send({node:motor});
+  check((await read()).node.attributes[0]);
+  const nodes=app.nodesFor({isHomeeTool:true});
+  check(nodes[1].attributes[0]);
+  assert.equal(nodes[2].attributes[0].type,195);
+  assert.equal(voltage.type,195);
+  assert.equal(voltage.name,'Akkuspannung');
+  app.setNodes([motor],new Map([[motor.id,3]]));
+  app.send({attribute:voltage});
+  assert.deepEqual((await read()).attribute,{...voltage,type:3,name:'Accuspannung'});
+  app.setNodes([motor],new Map([[motor.id,195]]));
+  assert.deepEqual(app.nodesFor({})[0].attributes[0],voltage);
+});
