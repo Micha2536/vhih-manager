@@ -1,8 +1,8 @@
-# vHiH Manager · Alpha 6.10
+# vHiH Manager · Alpha 7.0
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
-**Neu in Alpha 6.10** · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-69)
+**Neu in Alpha 7.0** · [VELUX ACTIVE einrichten](#velux-active-einrichten) · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-610)
 
 ![Modulübersicht mit Testlicht](docs/manager.png)
 
@@ -17,13 +17,13 @@ Bei einer Neuinstallation den folgenden Installationsblock mit **`bash install.s
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 6.9
+## Update von Alpha 1 bis 6.10
 
-Kopiere `vhih-manager-alpha6.10.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.0.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha6.10.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.0.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -35,7 +35,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha6.10.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.0.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -133,15 +133,15 @@ sudo ss -lunp | grep -E ':(32101|32200|33465)([[:space:]]|$)'
 
 Der zweite Befehl zeigt die Sockets im Netzwerkbereich des Hosts. Bei `host` teilen sich Container die Ports mit dem Pi. Der Manager mit eigener Macvlan-IP nutzt einen getrennten Netzwerkbereich. Im DHCP-Modus teilt sich der Manager diesen mit dem DHCP-Container. Ein belegter Port im Host allein beweist dann keinen Konflikt. Das Panel unterscheidet einen belegten Antwortport von einer Zeitüberschreitung und einer abweichenden Nachrichten-ID.
 
-**VELUX ACTIVE** ist experimentell und benötigt Internet sowie eigene, gültige API-Zugangsdaten. Die Alpha übernimmt keine App-Schlüssel aus dem alten Archiv. Wer nur ein VELUX-Kontopasswort hat, kann dieses Modul damit noch nicht einrichten. Für ein Konto die Vorlage privat auf dem Pi ausfüllen.
+### VELUX ACTIVE einrichten
 
-```bash
-# Im Projektordner vhih-manager ausführen
-test -e data/velux.json || install -m 600 examples/velux.json data/velux.json
-nano data/velux.json
-```
+Die experimentelle Cloud-Anbindung unterstützt zunächst Rollläden des Typs `NXO`. Die Suche löst keine Fahrt aus. Ein VELUX-Konto pro Manager wird unterstützt.
 
-`client_id`, `client_secret` und `refresh_token` werden für die Cloud-Anmeldung verwendet. Der Manager speichert erneuerte Refresh-Tokens in derselben Datei. Zum Steuern benötigt er zusätzlich `sign_key_id` und die Bridge-Zuordnung aus der Statusantwort. Im Panel Haus-ID und Modul-ID des Antriebs eintragen. Der Manager fragt die Position alle 60 Sekunden ab. Die Live-API wurde für diese Alpha nicht mit einem echten Konto getestet.
+1. Hinterlege die App-Konfiguration aus eigener autorisierter VELUX-Integration einmalig unter `data/velux-client.json` mit `client_id`, `client_secret` und optional `sign_key_id`. Eine bestehende `data/velux.json` mit App-Zugang und Refresh-Token funktioniert weiter. App-Schlüssel sind nicht im Archiv enthalten.
+2. Öffne das Panel über eine geschützte Verbindung. Bei HTTP zum Beispiel auf deinem Rechner mit `ssh -L 18100:127.0.0.1:8100 BENUTZER@PI-IP` im Host-Modus einen Tunnel aufbauen und im Browser `http://127.0.0.1:18100/` aufrufen. Das normale HTTP-Panel verschlüsselt die Eingaben auf dem Weg zum Pi nicht.
+3. Unter **Module → VELUX ACTIVE → Rollläden anlegen** E-Mail und Passwort eingeben und **Geräte abrufen** wählen. Nach erfolgreicher Suche mit gefundenen Motoren speichert der Manager App-Zugang und Refresh-Token in `data/velux.json` mit Dateimodus 600. E-Mail und Passwort werden nicht in die Konfiguration geschrieben. Für spätere Abfragen beide Felder leer lassen.
+4. Haus, Motor und Position prüfen. Gewünschte Rollläden markieren, Namen anpassen und den Übertragungsweg wählen. Pro Auswahl ist ein Übertragungsweg möglich. Für verschiedene Wege die Auswahl in getrennten Schritten übernehmen. Bereits angelegte Motoren sind gesperrt. Die letzte Abfrage bleibt zehn Minuten gültig.
+5. Die Position wird regulär alle 60 Sekunden gelesen. Nach einem Befehl folgt eine zusätzliche Abfrage nach acht Sekunden. Die Suche und die Steuerung wurden mit einer simulierten Cloud getestet.
 
 Bei beiden Antrieben steht 0 % für offen und 100 % für geschlossen. Unter **Geräte** das Gerät aufklappen. Neben Auf und Ab gibt es einen Positionsregler. MotionBlinds sendet einen Stoppbefehl. Bei VELUX setzt **Position halten** die zuletzt abgefragte Position als neues Ziel. Das ist kein sofortiger Motorstopp. Die Anzeige folgt der nächsten Statusmeldung. Über MQTT Discovery meldet der Manager Antriebe als `cover`. Die Darstellung und Steuerung im homee-Core ist noch nicht bestätigt. Teste zunächst unter Aufsicht mit freiem Fahrweg.
 

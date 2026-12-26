@@ -19,3 +19,4 @@ config.json*
 lan.mac
 /modules.json
 /velux.json
+/velux-client.json

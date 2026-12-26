@@ -115,3 +115,4 @@
 #sourceFields .motorChoice input{appearance:auto;width:18px;height:18px;margin:0;accent-color:var(--purple);flex:none}
 .motorChoice input:before,.motorChoice input:after{display:none}
 .motors .channelGroup:has(:checked){background:#f6f5ff;border-color:#9388ee}
+.velux .tile{background:#ffedef;color:#bd2337}

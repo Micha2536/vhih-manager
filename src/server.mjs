@@ -1,3 +1,5 @@
+import {veluxSetup} from './velux-setup.mjs';
+import {scanVelux} from './modules/velux.mjs';
 import {motionSetup} from './motion-setup.mjs';
 import {scanMotion} from './modules/motionblinds.mjs';
 import {search,inspect} from './modules/shelly/search.mjs';
@@ -15,8 +17,8 @@ import {checkHomeePorts} from './ports.mjs';
 import {withdraw} from './outputs/mqtt.mjs';
 const {config,creds,identity}=init();
 const port=Number(process.env.PANEL_PORT||8100);
-const motion=motionSetup();
-let searching,scanning=false;
+const motion=motionSetup(),velux=veluxSetup();
+let searching,scanning=false,veluxScanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
 const files={'/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
@@ -52,7 +54,7 @@ function workerRequest(view,command){
   return new Promise(resolve=>{
     const id=++seq;
     const finish=data=>{clearTimeout(timer);waiting.delete(id);resolve(data)};
-    const timer=setTimeout(()=>finish(null),command?15000:3000);
+    const timer=setTimeout(()=>finish(null),view==='velux-search'?45000:command?15000:3000);
     waiting.set(id,finish);
     child.send({id,view,command},err=>{if(err)finish(null)});
   });
@@ -105,15 +107,24 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
-  if(busy)return error('Aktion läuft bereits',409);
+  if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
   let raw='';
   req.setEncoding('utf8');
   for await(const part of req){raw+=part;if(raw.length>32768)return error('Anfrage zu groß',413)}
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
-  if(busy)return error('Aktion läuft bereits',409);
+  if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if(path==='/api/velux/search'){
+    veluxScanning=true;
+    try{
+      const args={email:input?.email,password:input?.password};
+      const result=child?await workerRequest('velux-search',args):await scanVelux(args,config);
+      return json(velux.found(result));
+    }catch(e){return error(e.message)}
+    finally{veluxScanning=false}
+  }
   if(path==='/api/motion/search'){
     if(scanning)return error('Gateway-Abfrage läuft bereits.',409);
     scanning=true;
@@ -176,7 +187,9 @@ async function api(req,res){
       if(input?.revision!==(config.revision||0))return error('Liste wurde geändert. Bitte neu laden.',409);
       let updated,commit;
       try{
-        if(input.module==='motionblinds'&&input.scan){
+        if(input.module==='velux'&&input.action==='add'){
+          updated=velux.prepare(config,input);
+        }else if(input.module==='motionblinds'&&input.scan){
           ({updated,commit}=motion.prepare(config,input));
         }else{
           if(input.module==='motionblinds'&&input.action!=='toggle'){

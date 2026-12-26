@@ -6,7 +6,7 @@ export const sources=[
   {id:'modbus',name:'Modbus TCP',description:'Messwerte aus Eingangs- und Halteregistern lesen und pro Gerät zusammenfassen.'},
   {id:'mqtt',name:'MQTT-Eingang',description:'Sensordaten empfangen und Schalter über eigene MQTT-Themen bedienen.'},
   {id:'motionblinds',name:'MotionBlinds',description:'Gateway abfragen, Rollos auswählen und einzeln steuern.'},
-  {id:'velux',name:'VELUX ACTIVE',description:'Positionen über die VELUX-Cloud abfragen und Antriebe mit eigenen API-Zugangsdaten steuern.'}
+  {id:'velux',name:'VELUX ACTIVE',description:'Mit VELUX ACTIVE anmelden, Rollläden auswählen und ihre Position steuern.'}
 ];
 export const measurements={
   1:['Schalter','',0,1,16],4:['Energie','Wh',0,1e12,32],5:['Temperatur','°C',-273.15,2000,3009],
@@ -41,7 +41,8 @@ export function normalize(module,input,previous){
     check(validMotorId(out.mac),'Motor-ID mit 12 oder 16 Hexadezimalstellen angeben.');
   }else if(module==='velux'){
     out.home=text(s.home);out.motor=text(s.motor);
-    check([out.home,out.motor].every(v=>/^[a-zA-Z0-9:_-]+$/.test(v)),'Haus- und Modul-ID prüfen.');
+    if(s.bridge)out.bridge=text(s.bridge);
+    check([out.home,out.motor,...(out.bridge?[out.bridge]:[])].every(v=>/^[a-zA-Z0-9:_-]+$/.test(v)),'Haus- und Modul-ID prüfen.');
   }else{
     out.port=integer(s.port,1,65535);
     const bus=module==='modbus';
@@ -95,12 +96,12 @@ export function describe(device){
     return {device,profile,attributes};
   }
   const attributes=[
-    {name:'Position',type:15,max:100,unit:module==='motionblinds'?'%25':'%',writable:true},
-    {name:'Auf / Ab / Stopp',type:135,max:module==='motionblinds'?4:2,commandMax:2,initial:2,writable:true}
+    {name:'Position',type:15,max:100,unit:'%25',writable:true},
+    {name:'Auf / Ab / Stopp',type:135,max:4,commandMax:2,initial:2,writable:true}
   ];
   if(module==='motionblinds')attributes.push({name:'Akkuspannung',type:195,writable:false,max:100,step:0.01,unit:'V'});
   // Match the SHB shutter representation without changing existing attribute IDs.
-  return {device,profile:2004,image:module==='motionblinds'?'nodeicon_shutter':'default',attributes};
+  return {device,profile:2004,image:'nodeicon_shutter',attributes};
 }
 
 // Never include module credentials in the public device configuration.

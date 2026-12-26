@@ -6,6 +6,7 @@ function sourceEditor(module,source,changed){
   const bus=module==='modbus',mqtt=module==='mqtt';
   root.hidden=!['modbus','mqtt','motionblinds','velux'].includes(module);
   if(root.hidden)return null;
+  if(module==='velux')return veluxEditor(root,source);
   if(module==='motionblinds')return motionEditor(root,source);
   const points=[];
   function element(tag,text,cls){
@@ -38,11 +39,7 @@ function sourceEditor(module,source,changed){
   root.append(hint);
   const read=group=>Object.fromEntries([...group.querySelectorAll('[data-key]')].filter(n=>!n.disabled||n.dataset.key==='type')
     .map(n=>[n.dataset.key,n.type==='number'||n.dataset.key==='type'?Number(n.value):n.value.trim()]));
-  if(module==='velux'){
-    field(main,'home','Haus-ID',source?.home);
-    field(main,'motor','Modul-ID',source?.motor);
-    hint.textContent='Cloud-Modul für VELUX ACTIVE. Eigene OAuth-Daten in data/velux.json erforderlich. Mehr dazu in der README.';
-  }else{
+  {
     field(main,'host',mqtt?'Broker-IP':'Server-IP',source?.host,{placeholder:'192.168.1.25'});
     field(main,'port','Port',source?.port??(bus?502:1883),{min:1,max:65535});
     if(bus){
@@ -246,6 +243,97 @@ function motionEditor(root,source){
       if(source)payload.source={host:host.value.trim(),mac:motors[0].mac};
       if(replace)warnings.push('Der neue Zugang ersetzt den gespeicherten Zugang für alle Motoren dieses Gateways.');
       return true;
+    }
+  };
+}
+
+function veluxEditor(root,source){
+  function make(tag,text,cls){
+    const node=document.createElement(tag);
+    if(text)node.textContent=text;
+    if(cls)node.className=cls;
+    return node;
+  }
+  const submit=$('newDevice').querySelector('[type=submit]');
+  const registered=config.modules.find(m=>m.id==='velux').devices;
+  if(source){
+    root.append(make('small','VELUX ACTIVE · Haus '+source.home+' · Motor '+source.motor));
+    return {get:()=>source,writable:()=>true};
+  }
+  const grid=make('div',null,'sourceGrid');
+  const email=make('input'),password=make('input');
+  email.type='email';email.id='veluxEmail';email.autocomplete='off';
+  password.type='password';password.id='veluxPassword';password.autocomplete='new-password';
+  for(const [text,input] of [['VELUX E-Mail',email],['Passwort',password]]){
+    const label=make('label',text);
+    label.append(input);grid.append(label);
+  }
+  const search=make('button','Geräte abrufen','motionSearch');
+  search.type='button';search.id='veluxSearch';
+  const notice=make('small');notice.setAttribute('role','status');
+  const list=make('div',null,'motors');
+  root.append(grid,make('small','Nur über eine geschützte Verbindung anmelden. Für den gespeicherten Zugang beide Felder leer lassen. Bei erfolgreicher Suche wird der Zugang für alle VELUX-Geräte gespeichert. Das Passwort wird nicht gespeichert.'),search,notice,list);
+  let rows=[],ticket,controller;
+  function refresh(){
+    const n=rows.filter(r=>r.box.checked).length;
+    submit.disabled=!ticket||!n;
+    submit.textContent=n?n+' '+(n===1?'Rollo':'Rollos')+' übernehmen':'Rollos übernehmen';
+  }
+  function reset(){
+    controller?.abort();controller=null;
+    rows=[];ticket=null;list.replaceChildren();notice.textContent='';
+    search.disabled=false;refresh();
+  }
+  email.oninput=password.oninput=reset;
+  email.onkeydown=password.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search.click()}};
+  reset();
+  search.onclick=async()=>{
+    reset();
+    if(!email.reportValidity())return;
+    if(!!email.value.trim()!==!!password.value){notice.textContent='E-Mail und Passwort zusammen eingeben.';return}
+    const request=controller=new AbortController();
+    const timer=setTimeout(()=>request.abort(),47000);
+    search.disabled=true;
+    notice.textContent='Häuser und Rollläden werden abgerufen …';
+    try{
+      const body=JSON.stringify({email:email.value.trim(),password:password.value});
+      password.value='';
+      const res=await fetch('/api/velux/search',{method:'POST',redirect:'error',cache:'no-store',
+        headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},body,signal:request.signal});
+      const data=await res.json();
+      if(controller!==request)return;
+      if(!res.ok)throw Error(data.error||'VELUX nicht erreichbar.');
+      email.value='';ticket=data.token;
+      for(const d of data.devices){
+        const known=registered.find(r=>r.source.motor===d.motor);
+        const row=make('div',null,'channelGroup'),label=make('label',null,'motorChoice');
+        const box=make('input'),info=make('span'),name=make('input');
+        box.type='checkbox';box.disabled=!!known;
+        info.append(make('strong',known?.name||d.name),make('small',d.house+' · '+d.motor),
+          make('small',(d.position==null?'Position unbekannt':d.position+' % geschlossen')+(d.bridge?'':' · Bridge unbekannt')));
+        label.append(box,info);
+        if(known)label.append(make('span','Angelegt','badge ready'));
+        row.append(label);
+        name.value=d.name;name.maxLength=60;name.hidden=true;
+        name.setAttribute('aria-label','Gerätename '+d.name);
+        box.onchange=()=>{name.hidden=!box.checked;name.required=box.checked;refresh()};
+        if(!known)row.append(name);
+        list.append(row);
+        rows.push({box,name,d});
+      }
+      notice.textContent=(rows.length?rows.length+' Rollläden gefunden. Auswahl markieren und Namen prüfen.':'Keine VELUX-Rollläden vom Typ NXO gefunden.')+' '+data.warnings.join(' ');
+      refresh();
+    }catch(e){if(controller===request)notice.textContent=request.signal.aborted?'Zeitüberschreitung bei VELUX.':e.message}
+    finally{clearTimeout(timer);if(controller===request)search.disabled=false}
+  };
+  return {
+    writable:()=>true,focus:()=>email.focus(),get:()=>undefined,
+    dispose(){reset();password.value='';email.value=''},
+    prepare(payload){
+      if(!ticket||submit.disabled)return false;
+      payload.scan=ticket;
+      payload.motors=rows.filter(r=>r.box.checked).map(({d,name})=>({home:d.home,motor:d.motor,name:name.value.trim()}));
+      return !!payload.motors.length;
     }
   };
 }

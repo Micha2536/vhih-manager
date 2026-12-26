@@ -201,7 +201,7 @@ function drawDevices(){
     const ui=deviceControls(card,d);
     label.append(ui.note);
     const summary=card.firstChild;
-    const direction=d.kind==='motionblinds'&&d.attrs.find(a=>a.type===135);
+    const direction=['velux','motionblinds'].includes(d.kind)&&d.attrs.find(a=>a.type===135);
     const summaryValue=d.status==='present'&&d.attrs.length?
       value(d.attrs[0])+(direction?' · '+value(direction):''):'–';
     const current=d.controls?.[1]?ui.toggle:field('span',summaryValue,'value');

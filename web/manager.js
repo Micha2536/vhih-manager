@@ -108,7 +108,7 @@
   function fieldsChanged(){
     const module=input('module').value;
     extra?.dispose?.();
-    const motor=module==='motionblinds';
+    const motor=module==='motionblinds'||module==='velux';
     input('name').parentElement.hidden=motor&&!editing;
     input('name').disabled=motor&&!editing;
     const submit=form.querySelector('[type=submit]');
@@ -254,7 +254,7 @@
       svg.append(use);icon.append(svg);
       const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
-      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.name)+' anlegen',
+      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Rollläden':m.name)+' anlegen',
         ()=>hue?document.querySelector('[data-view=settings]').click():add(m.id),hue?'primary':'');
       card.append(top,el('h2',m.name),el('p',m.description),action);
       catalog.append(card);
