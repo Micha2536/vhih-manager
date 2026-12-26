@@ -19,12 +19,11 @@ Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusm
 
 ## Update von Alpha 1 bis 6.1
 
-Das Archiv ins Home-Verzeichnis kopieren. Zuerst eine private Sicherung von `data/` und `.env` anlegen. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha6.2.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
-cd ~/vhih-manager &&
-(umask 077 && tar -czf "$HOME/vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf ~/vhih-manager-alpha6.2.tar.gz --strip-components=1 &&
+(umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
+tar -xzf vhih-manager-alpha6.2.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -32,10 +31,9 @@ bash install.sh
 
 Mit `bash install.sh` sind die Portprüfung und HiH aktiv. Für eine reine MQTT-Installation stattdessen `bash install.sh --mqtt` verwenden.
 
-Für eine neue Installation unter Raspberry Pi OS 64 Bit. Kopiere das Archiv in dein Home-Verzeichnis und führe den Block als normaler Benutzer aus. Ein vorhandener Ordner wird absichtlich nicht überschrieben.
+Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den Ordner, in dem das Archiv liegt. Führe den Block als normaler Benutzer aus. Er legt darin den Projektordner `vhih-manager` an. Ein vorhandener Ordner wird absichtlich nicht überschrieben.
 
 ```bash
-cd ~ &&
 mkdir vhih-manager &&
 tar -xzf vhih-manager-alpha6.2.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
@@ -84,7 +82,7 @@ Beide Module erlauben ein bis neun Attribute pro Gerät. Wähle **Modul → Ger�
 Nur für einen Eingangsbroker mit Login nötig. Die Datei liegt ausschließlich im Datenordner des Pi. Die Vorlage enthält leere Felder. Ersetze die Beispieladressen durch die Werte im Panel und trage nur die benötigten Schlüssel ein. Das Panel liefert die Datei nicht an den Browser aus.
 
 ```bash
-cd ~/vhih-manager
+# Im Projektordner vhih-manager ausführen
 test -e data/modules.json || install -m 600 examples/modules.json data/modules.json
 nano data/modules.json
 ```
@@ -124,7 +122,7 @@ Der zweite Befehl zeigt die Sockets im Netzwerkbereich des Hosts. Bei `host` tei
 **VELUX ACTIVE** ist experimentell und benötigt Internet sowie eigene, gültige API-Zugangsdaten. Die Alpha übernimmt keine App-Schlüssel aus dem alten Archiv. Wer nur ein VELUX-Kontopasswort hat, kann dieses Modul damit noch nicht einrichten. Für ein Konto die Vorlage privat auf dem Pi ausfüllen.
 
 ```bash
-cd ~/vhih-manager
+# Im Projektordner vhih-manager ausführen
 test -e data/velux.json || install -m 600 examples/velux.json data/velux.json
 nano data/velux.json
 ```
