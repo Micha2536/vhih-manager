@@ -100,13 +100,20 @@
   $('scan').onclick=()=>lookup(true);
   $('probe').onclick=()=>lookup(false);
   ip.oninput=()=>{$('found').value='';resetProbe()};
-  editor.onclose=()=>{sequence++};
+  editor.onclose=()=>{sequence++;extra?.dispose?.()};
   let extra;
   route.onchange=()=>{
     $('writeOption').hidden=route.value!=='mqtt'||!!(extra&&!extra.writable());
   };
   function fieldsChanged(){
     const module=input('module').value;
+    extra?.dispose?.();
+    const motor=module==='motionblinds';
+    input('name').parentElement.hidden=motor&&!editing;
+    input('name').disabled=motor&&!editing;
+    const submit=form.querySelector('[type=submit]');
+    submit.disabled=false;
+    submit.textContent=editing?'Änderungen speichern':'Anlegen und Dienst starten';
     extra=sourceEditor(module,editing?.source,route.onchange);
     route.onchange();
     const shelly=input('module').value==='shelly';
@@ -138,12 +145,11 @@
     input('allow').checked=!!config.output.write?.includes(device?.id);
     route.onchange();
     $('editorTitle').textContent=device?'Gerät bearbeiten · #'+device.id:'Gerät anlegen';
-    form.querySelector('[type=submit]').textContent=device?'Änderungen speichern':'Anlegen und Dienst starten';
     fieldsChanged();
     $('formError').textContent='';
     editor.showModal();
     editor.scrollTop=0;
-    input('name').focus();
+    if(extra?.focus)extra.focus();else input('name').focus();
   }
   async function change(payload){
     if(busy)return;
@@ -187,6 +193,7 @@
       payload.channels=list.map(n=>({channel:n,fields:selected[n]||[]}));
     }
     const warnings=[];
+    if(extra?.prepare&&!extra.prepare(payload,warnings))return;
     if(editing){
       if(originalRoute!==payload.route)warnings.push((originalRoute==='mqtt'?'Die MQTT-Anmeldung wird entfernt. ':'')+'homee übernimmt IDs und Automationen beim Wechsel nicht automatisch.');
       if(editing.source&&JSON.stringify(payload.source)!==JSON.stringify(editing.source)){
@@ -244,7 +251,7 @@
       svg.append(use);icon.append(svg);
       const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
-      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.name)+' anlegen',
+      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.name)+' anlegen',
         ()=>hue?document.querySelector('[data-view=settings]').click():add(m.id),hue?'primary':'');
       card.append(top,el('h2',m.name),el('p',m.description),action);
       catalog.append(card);

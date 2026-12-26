@@ -6,6 +6,7 @@ function sourceEditor(module,source,changed){
   const bus=module==='modbus',mqtt=module==='mqtt';
   root.hidden=!['modbus','mqtt','motionblinds','velux'].includes(module);
   if(root.hidden)return null;
+  if(module==='motionblinds')return motionEditor(root,source);
   const points=[];
   function element(tag,text,cls){
     const node=document.createElement(tag);
@@ -42,19 +43,14 @@ function sourceEditor(module,source,changed){
     field(main,'motor','Modul-ID',source?.motor);
     hint.textContent='Cloud-Modul für VELUX ACTIVE. Eigene OAuth-Daten in data/velux.json erforderlich. Mehr dazu in der README.';
   }else{
-    field(main,'host',mqtt?'Broker-IP':bus?'Server-IP':'Bridge-IP',source?.host,{placeholder:'192.168.1.25'});
-    if(module==='motionblinds'){
-      field(main,'mac','MAC des Motors',source?.mac,{placeholder:'AABBCCDDEEFF'});
-      hint.textContent='Lokale Bridge mit Schlüssel in data/modules.json. Pro Motor ein Gerät anlegen.';
-    }else{
-      field(main,'port','Port',source?.port??(bus?502:1883),{min:1,max:65535});
-      if(bus){
-        field(main,'unit','Unit-ID',source?.unit??1,{min:0,max:255});
-        field(main,'interval','Abfrage in Sekunden',source?.interval??15,{min:2,max:3600});
-      }
-      hint.textContent=bus?'Nur lesend. Die Registeradresse beginnt bei 0. Der Faktor wird mit dem Rohwert multipliziert.':
-        'Eigener Eingangsbroker. Für JSON einen Pfad wie sensor.temp angeben. Anmeldedaten bei Bedarf in data/modules.json hinterlegen.';
+    field(main,'host',mqtt?'Broker-IP':'Server-IP',source?.host,{placeholder:'192.168.1.25'});
+    field(main,'port','Port',source?.port??(bus?502:1883),{min:1,max:65535});
+    if(bus){
+      field(main,'unit','Unit-ID',source?.unit??1,{min:0,max:255});
+      field(main,'interval','Abfrage in Sekunden',source?.interval??15,{min:2,max:3600});
     }
+    hint.textContent=bus?'Nur lesend. Die Registeradresse beginnt bei 0. Der Faktor wird mit dem Rohwert multipliziert.':
+      'Eigener Eingangsbroker. Für JSON einen Pfad wie sensor.temp angeben. Anmeldedaten bei Bedarf in data/modules.json hinterlegen.';
   }
   function add(p={}){
     const group=element('div',null,'channelGroup');
@@ -106,5 +102,129 @@ function sourceEditor(module,source,changed){
   return {
     writable:()=>!bus&&(!mqtt||points.some(p=>p.type.value==='1')),
     get:()=>({...read(main),...((bus||mqtt)?{points:points.map(p=>p.get())}:{})})
+  };
+}
+
+function motionEditor(root,source){
+  const form=$('newDevice'),submit=form.querySelector('button[type=submit]');
+  const registered=config.modules.find(m=>m.id==='motionblinds').devices;
+  const hosts=[...new Set(registered.map(d=>d.source.host))];
+  const known=new Map(registered.map(d=>[d.source.mac,d]));
+  const defaultHost=source?.host||(hosts.length===1?hosts[0]:'');
+  let ticket,rows=[],seq=0,controller,replace=false;
+  function make(tag,text,cls){
+    const node=document.createElement(tag);
+    if(text)node.textContent=text;
+    if(cls)node.className=cls;
+    return node;
+  }
+  const main=make('div',null,'sourceGrid');
+  const address=make('label','Gateway-IP'),host=make('input');
+  host.value=defaultHost;host.maxLength=15;host.placeholder='192.168.1.31';
+  host.required=true;host.inputMode='decimal';host.id='motionHost';
+  address.append(host);
+  if(hosts.length){
+    const suggestions=make('datalist');
+    suggestions.id='knownGateways';host.setAttribute('list',suggestions.id);
+    for(const ip of hosts)suggestions.append(new Option(ip,ip));
+    address.append(suggestions);
+  }
+  const secret=make('label','Secretcode'),key=make('input');
+  key.type='password';key.autocomplete='new-password';key.id='motionKey';
+  secret.append(key);
+  main.append(address,secret);
+  const search=make('button','Geräte abfragen','motionSearch');
+  search.type='button';
+  const notice=make('small');notice.setAttribute('role','status');
+  const results=make('div',null,'motors');
+  root.append(main,search,notice,results);
+  function refresh(){
+    const n=rows.filter(r=>r.box.checked).length;
+    submit.disabled=!(ticket&&n)&&!(source&&!ticket&&host.value===source.host&&!key.value&&!search.disabled);
+    if(!source)submit.textContent=n===1?'1 Gerät übernehmen':n?n+' Geräte übernehmen':'Geräte übernehmen';
+  }
+  function invalidate(){
+    seq++;controller?.abort();
+    ticket=null;replace=false;rows=[];results.replaceChildren();
+    search.disabled=false;
+    key.placeholder=hosts.includes(host.value)?'Gespeichert oder neu':'16 Byte';
+    notice.textContent=source?'Aktueller Motor · '+source.mac+' · Für Änderungen am Gateway erneut abfragen.':
+      'Bei gespeichertem Code das Feld leer lassen. Der Code gilt für alle Motoren dieses Gateways.';
+    $('formError').textContent='';
+    refresh();
+  }
+  host.oninput=key.oninput=invalidate;
+  invalidate();
+  function show(motor,verified){
+    const current=source?.mac===motor.mac;
+    const existing=known.get(motor.mac);
+    const locked=!verified||!!(existing&&!current);
+    const row=make('div',null,'channelGroup');
+    const label=make('label',null,'motorChoice');
+    const box=make('input');
+    box.type=source?'radio':'checkbox';
+    if(source)box.name='motionSelection';
+    box.disabled=locked;box.checked=!!current&&!locked;
+    const info=make('span');
+    const position=motor.position==null?'':' · '+motor.position+' %';
+    info.append(make('strong',existing?.name||motor.name),make('small',motor.mac+position));
+    label.append(box,info);
+    if(existing)label.append(make('span',current?'Aktuell':'Angelegt','badge ready'));
+    row.append(label);
+    const name=make('input');
+    if(!source&&!locked){
+      name.value=motor.name;name.maxLength=60;
+      name.setAttribute('aria-label','Gerätename '+motor.mac);
+      name.hidden=true;row.append(name);
+    }
+    rows.push({box,name,mac:motor.mac});
+    box.onchange=()=>{
+      name.hidden=!box.checked;
+      name.required=box.checked;
+      refresh();
+    };
+    results.append(row);
+  }
+  search.onclick=async()=>{
+    invalidate();
+    const id=seq;
+    controller=new AbortController();
+    const request=controller;
+    const timer=setTimeout(()=>request.abort(),17000);
+    search.disabled=true;submit.disabled=true;
+    notice.textContent='Gateway wird abgefragt …';
+    try{
+      const response=await fetch('/api/motion/search',{method:'POST',redirect:'error',cache:'no-store',
+        headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},signal:controller.signal,
+        body:JSON.stringify({host:host.value.trim(),key:key.value})});
+      const data=await response.json();
+      if(id!==seq||!root.contains(main))return;
+      if(!response.ok)throw Error(data.error||'Gateway nicht erreichbar.');
+      ticket=data.token;replace=data.replace;
+      if(ticket){key.value='';key.placeholder='Abfrage erfolgreich'}
+      for(const d of data.devices)show(d,!!ticket);
+      notice.textContent=!rows.length?'Keine unterstützten Motoren gefunden.':
+        !ticket?'Kein Motor hat eine Position gemeldet. Secretcode und Erreichbarkeit prüfen.':
+        rows.length+(rows.length===1?' Motor gefunden.':' Motoren gefunden.')+
+          (source?' Motor auswählen.':' Gewünschte Geräte auswählen und benennen.');
+    }catch(e){if(id===seq)notice.textContent=e.name==='AbortError'?'Zeitüberschreitung beim Gateway.':e.message}
+    finally{clearTimeout(timer);if(id===seq){search.disabled=false;refresh()}}
+  };
+  host.onkeydown=key.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search.click()}};
+  return {
+    writable:()=>true,
+    focus:()=>host.focus(),
+    dispose(){seq++;controller?.abort();key.value='';ticket=null},
+    get:()=>source,
+    prepare(payload,warnings){
+      if(submit.disabled)return false;
+      if(!ticket)return !!source;
+      const motors=rows.filter(r=>r.box.checked).map(r=>({mac:r.mac,name:source?payload.name:r.name.value.trim()}));
+      if(!motors.length)return false;
+      payload.scan=ticket;payload.motors=motors;
+      if(source)payload.source={host:host.value.trim(),mac:motors[0].mac};
+      if(replace)warnings.push('Der neue Secretcode ersetzt den gespeicherten Code für alle Motoren dieses Gateways.');
+      return true;
+    }
   };
 }

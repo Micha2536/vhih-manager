@@ -1,8 +1,8 @@
-# vHiH Manager · Alpha 5
+# vHiH Manager · Alpha 6
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
-**Neu in Alpha 5** · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-4)
+**Neu in Alpha 6** · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-5)
 
 ![Modulübersicht mit Testlicht](docs/manager.png)
 
@@ -17,14 +17,14 @@ Bei einer Neuinstallation den folgenden Installationsblock mit **`bash install.s
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 4
+## Update von Alpha 1 bis 5
 
 Das Archiv ins Home-Verzeichnis kopieren. Zuerst eine private Sicherung von `data/` und `.env` anlegen. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 cd ~/vhih-manager &&
 (umask 077 && tar -czf "$HOME/vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf ~/vhih-manager-alpha5.tar.gz --strip-components=1 &&
+tar -xzf ~/vhih-manager-alpha6.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -37,7 +37,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Kopiere das Archiv in 
 ```bash
 cd ~ &&
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha5.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha6.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -59,7 +59,7 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete. Bei einem abge
 - **Shelly** · Schalter und Steckdosen ab Gen 2 mit lokaler RPC-Schnittstelle ohne Passwort. Pro Shelly wird ein Gerät mit einzeln schaltbaren Kanälen angelegt. Der Manager fragt den Zustand alle zehn Sekunden ab.
 - **Testlicht** · Virtueller Schalter und Dimmer ohne Hardware. Die Spalte „Manuell angelegte Geräte“ dient der Verwaltung. Schalten und Dimmen erfolgt unter „Geräte“.
 - **Modbus TCP und MQTT-Eingang** · Messwerte eines Geräts zusammenfassen. Über MQTT sind auch Schalter möglich.
-- **MotionBlinds und VELUX ACTIVE** · Position eines Antriebs lesen und ändern. Beide Module werden manuell konfiguriert.
+- **MotionBlinds und VELUX ACTIVE** · Position eines Antriebs lesen und ändern. MotionBlinds erkennt Motoren nach Eingabe der Gateway-IP und des Secretcodes.
 - **homee-Tool** · Der neue Link unter Module und Diagnose ersetzt das alte Debug-Werkzeug.
 
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
@@ -79,9 +79,9 @@ Beide Module erlauben ein bis neun Attribute pro Gerät. Wähle **Modul → Ger�
 - Nach Verbindungsaufbau wartet das Gerät auf einen gültigen Wert für jedes konfigurierte Attribut. Verwende regelmäßig gesendete oder gespeicherte Statusmeldungen. Ohne neue Nachrichten bleibt der letzte Wert bei bestehender Verbindung sichtbar.
 - Vermeide Rückkopplungen auch zwischen verschiedenen Geräten. Wildcards und die Namensräume `vhih/` und `homeassistant/` sind für Eingänge gesperrt. Der Broker darf keine weiteren Befehle aus den Statusthemen erzeugen.
 
-### Zugangsdaten für MQTT-Eingang und MotionBlinds
+### Zugangsdaten für den MQTT-Eingang
 
-Nur für einen Eingangsbroker mit Login oder MotionBlinds nötig. Die Datei liegt ausschließlich im Datenordner des Pi. Die Vorlage enthält leere Felder. Ersetze die Beispieladressen durch die Werte im Panel und trage nur die benötigten Schlüssel ein. Das Panel liefert die Datei nicht an den Browser aus.
+Nur für einen Eingangsbroker mit Login nötig. Die Datei liegt ausschließlich im Datenordner des Pi. Die Vorlage enthält leere Felder. Ersetze die Beispieladressen durch die Werte im Panel und trage nur die benötigten Schlüssel ein. Das Panel liefert die Datei nicht an den Browser aus.
 
 ```bash
 cd ~/vhih-manager
@@ -89,11 +89,22 @@ test -e data/modules.json || install -m 600 examples/modules.json data/modules.j
 nano data/modules.json
 ```
 
-Der Eintrag `mqtt:IP:Port` gilt für den Eingangsbroker. Verwende einen eigenen Benutzer mit Rechten nur für die gewählten Themen. Der Eintrag `motion:IP` enthält den 16 Byte langen lokalen Bridge-Schlüssel. Nach Änderungen den Bridge-Dienst im Panel neu starten.
+Der Eintrag `mqtt:IP:Port` gilt für den Eingangsbroker. Verwende einen eigenen Benutzer mit Rechten nur für die gewählten Themen. Bereits gespeicherte MotionBlinds-Einträge beibehalten. Nach Änderungen den Bridge-Dienst im Panel neu starten.
 
 ### Antriebe
 
-**MotionBlinds** benötigt die lokale Bridge-IP und die MAC des einzelnen Motors. Unterstützt wird der Motortyp `10000000`. Die Bridge muss vom Container über UDP 32100 erreichbar sein. Antworten werden auf UDP 32200 empfangen. Der Manager fragt Position und verfügbare Akkuspannung alle 15 Sekunden ab. Stelle sicher, dass kein zweiter Dienst die Antworten auf diesem Port belegt.
+**MotionBlinds einrichten**
+
+1. Unter **Module → MotionBlinds → Gateway anlegen** die IPv4-Adresse des Gateways und seinen Secretcode (16 Byte) eintragen. Im vorhandenen HTTP-Panel den Code nur im vertrauenswürdigen Heimnetz eingeben.
+2. **Geräte abfragen** lädt die Motoren des Gateways. Der Manager versucht, die Position von bis zu sechs Motoren zu lesen. Für die Übernahme muss mindestens einer antworten. Die Abfrage bewegt keinen Motor.
+3. Ein oder mehrere Rollos auswählen und jeweils einen eindeutigen Namen vergeben. Die MAC kommt direkt vom Gateway. Schon vorhandene Geräte sind gekennzeichnet. Die Auswahl ist zehn Minuten gültig.
+4. Übertragungsweg wählen und **Geräte übernehmen** anklicken. Die ausgewählten Motoren erhalten jeweils eine eigene Geräte-ID. Der Dienst startet einmal neu. Die Anbindung kann danach pro Gerät geändert werden.
+
+Der Manager speichert den Code erst bei der Übernahme unter `motion:IP` in `data/modules.json`. Bei späteren Abfragen desselben Gateways das Codefeld leer lassen. Ein geänderter Code gilt nach Bestätigung für alle zugehörigen Motoren. Bisherige Einträge aus Alpha 5 bleiben erhalten. Zum Aktualisieren eines eingerichteten Gateways **Bearbeiten** öffnen, den Code eingeben, erneut abfragen und den bisherigen Motor auswählen.
+
+![Geräteauswahl am simulierten MotionBlinds-Gateway](docs/motionblinds.png)
+
+Unterstützt wird der Motortyp `10000000`. Die Bridge muss vom Container über UDP 32100 erreichbar sein. Antworten werden auf UDP 32200 empfangen. Der Manager fragt Position und verfügbare Akkuspannung alle 15 Sekunden ab. Stelle sicher, dass kein zweiter Dienst die Antworten auf diesem Port belegt.
 
 **VELUX ACTIVE** ist experimentell und benötigt Internet sowie eigene, gültige API-Zugangsdaten. Die Alpha übernimmt keine App-Schlüssel aus dem alten Archiv. Wer nur ein VELUX-Kontopasswort hat, kann dieses Modul damit noch nicht einrichten. Für ein Konto die Vorlage privat auf dem Pi ausfüllen.
 

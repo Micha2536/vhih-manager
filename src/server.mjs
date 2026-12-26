@@ -1,3 +1,5 @@
+import {motionSetup} from './motion-setup.mjs';
+import {closeMotionSocket,discoverMotion} from './modules/motionblinds.mjs';
 import {search,inspect} from './modules/shelly/search.mjs';
 import {usesHih,usesMqtt,validSelection} from './outputs/routing.mjs';
 import {publicModules,changeDevice,runnable,paired} from './catalog.mjs';
@@ -13,7 +15,8 @@ import {checkHomeePorts} from './ports.mjs';
 import {withdraw} from './outputs/mqtt.mjs';
 const {config,creds,identity}=init();
 const port=Number(process.env.PANEL_PORT||8100);
-let searching;
+const motion=motionSetup();
+let searching,scanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
 const files={'/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
@@ -102,7 +105,7 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(busy)return error('Aktion läuft bereits',409);
   let raw='';
@@ -111,6 +114,18 @@ async function api(req,res){
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if(busy)return error('Aktion läuft bereits',409);
+  if(path==='/api/motion/search'){
+    if(scanning)return error('Gateway-Abfrage läuft bereits.',409);
+    scanning=true;
+    try{
+      const data=await motion.search(input||{},async args=>{
+        if(child)return workerRequest('motion-search',args);
+        try{return await discoverMotion(args)}catch{return null}finally{closeMotionSocket()}
+      });
+      return json(data);
+    }catch(e){return error(e.message)}
+    finally{scanning=false}
+  }
   if(path==='/api/control'){
     const {nodeId,rid,type,value,instance=0}=input||{};
     if(!Number.isInteger(instance)||instance<0||instance>999||
@@ -159,15 +174,26 @@ async function api(req,res){
     }
     if(path==='/api/modules'){
       if(input?.revision!==(config.revision||0))return error('Liste wurde geändert. Bitte neu laden.',409);
-      let updated;
-      try{updated=changeDevice(config,input)}catch(e){return error(e.message)}
+      let updated,commit;
+      try{
+        if(input.module==='motionblinds'&&input.scan){
+          ({updated,commit}=motion.prepare(config,input));
+        }else{
+          if(input.module==='motionblinds'&&input.action!=='toggle'){
+            const old=config.devices?.find(d=>d.id===input.id)?.source;
+            if(input.action!=='edit'||!old||input.source?.host!==old.host||input.source?.mac!==old.mac)
+              return error('Bitte zuerst die Geräte abfragen.');
+          }
+          updated=changeDevice(config,input);
+        }
+      }catch(e){return error(e.message)}
       const old=config.output;
       const removed=old?.ids?.filter(id=>!updated.output.ids.includes(id))||[];
       const running=wanted;
       await stop();
       try{
         if(removed.length)await withdraw(old,identity.uid,removed);
-        save(updated);
+        if(commit)commit(save);else save(updated);
       }catch{
         if(running)start();
         return error('Änderung fehlgeschlagen. MQTT-Broker und Schreibrechte prüfen.',502);

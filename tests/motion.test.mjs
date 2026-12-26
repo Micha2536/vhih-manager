@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,writeFileSync,rmSync,statSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {discoverMotion} from '../src/modules/motionblinds.mjs';
+import {gatewaySettings,motionSetup} from '../src/motion-setup.mjs';
+
+const host='192.168.1.31',key='test'.repeat(4);
+const motors=['112233445501','112233445502'].map((mac,i)=>({name:'Rollo '+i,mac}));
+const list={token:'a'.repeat(16),data:[
+  ...motors.map(d=>({...d,deviceType:'10000000'})),
+  {deviceType:'10000000',mac:'11:22:33:44:55:01'},
+  {deviceType:'02000001',mac:'112233445503'},null
+]};
+test('MotionBlinds sucht nur Motoren und sendet keine Fahrbefehle',async()=>{
+  const requests=[];
+  const result=await discoverMotion({host,key},async(ip,request)=>{
+    assert.equal(ip,host);
+    requests.push(request.msgType);
+    if(request.msgType==='GetDeviceList')return list;
+    if(request.mac===motors[0].mac)throw Error('offline');
+    return {data:{currentPosition:0}};
+  });
+  assert.deepEqual(requests,['GetDeviceList','ReadDevice','ReadDevice']);
+  assert.deepEqual(result.devices,[motors[0],{...motors[1],position:0}]);
+  assert.equal(result.verified,true);
+  assert.ok(!JSON.stringify(result).includes(list.token));
+});
+test('Ohne Statusantwort kein Speichern und kein Überschreiben des bisherigen Codes',async()=>{
+  const setup=motionSetup({keyFor:()=>key,store:()=>assert.fail()});
+  const result=await setup.search({host,key:'y'.repeat(16)},args=>discoverMotion(args,async(_,q)=>{
+    if(q.msgType==='GetDeviceList')return list;
+    throw Error('Read failed');
+  }));
+  assert.deepEqual(result,{devices:motors});
+  assert.throws(()=>setup.prepare({},{motors}));
+  await assert.rejects(setup.search({host,key:'short'},()=>assert.fail()),/Secretcode/);
+  await assert.rejects(setup.search({host:'example.org',key},()=>assert.fail()),/IPv4/);
+});
+test('Eine Übernahme für mehrere Motoren, bestehende Daten und Zuordnungen bleiben erhalten',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'motion-test-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=join(dir,'modules.json');
+  writeFileSync(file,JSON.stringify({mqtt:{username:'test'}}));
+  const setup=motionSetup(gatewaySettings(dir));
+  const probe=async args=>{
+    assert.equal(args.key,key);
+    return {verified:true,devices:motors};
+  };
+  const response=await setup.search({host,key},probe);
+  assert.ok(!JSON.stringify(response).includes(key));
+  const input={action:'add',scan:response.token,motors,route:'mqtt',write:true};
+  const config={revision:3,output:{mode:'parallel',ids:[],write:[],hihIds:[10000]},
+    devices:[{id:10000,name:'Licht',module:'demo_default',enabled:true}]};
+  assert.throws(()=>setup.prepare(config,{...input,motors:[motors[0],{...motors[1],name:'Licht'}]}));
+  assert.throws(()=>setup.prepare(config,{...input,motors:[{mac:'000000000000',name:'X'}]}));
+  assert.equal(config.devices.length,1);
+  assert.deepEqual(JSON.parse(readFileSync(file)),{mqtt:{username:'test'}});
+  const {updated,commit}=setup.prepare(config,input);
+  assert.equal(updated.revision,4);
+  assert.deepEqual(updated.output.ids,[10001,10002]);
+  assert.deepEqual(updated.output.write,[10001,10002]);
+  assert.deepEqual(updated.output.hihIds,[10000]);
+  assert.ok(!JSON.stringify(updated).includes(key));
+  assert.throws(()=>commit(()=>{throw Error('Schreibfehler')}));
+  assert.deepEqual(JSON.parse(readFileSync(file)),{mqtt:{username:'test'}});
+  commit();
+  assert.throws(()=>setup.prepare(config,input));
+  assert.equal(statSync(file).mode&0o777,0o600);
+  assert.equal(JSON.parse(readFileSync(file)).mqtt.username,'test');
+  const next=await setup.search({host,key:''},probe);
+  assert.throws(()=>setup.prepare(updated,{...input,scan:next.token,motors:[{...motors[0],name:'Neu'}]}),/Antrieb/);
+});

@@ -1,3 +1,4 @@
+import {discoverMotion} from './modules/motionblinds.mjs';
 import {usesHih,usesMqtt,routes} from './outputs/routing.mjs';
 import {startMqtt} from './outputs/mqtt.mjs';
 import {checkHomeePorts} from './ports.mjs';
@@ -17,6 +18,11 @@ const monitor=createMonitor(mode,route);
 const log=(...args)=>console.log(new Date().toISOString(),'[Manager]',...args);
 let control;
 process.on('message',async ({id,view,command})=>{
+  if(view==='motion-search'){
+    const data=await discoverMotion(command).catch(()=>null);
+    if(process.connected)process.send({id,data});
+    return;
+  }
   if(view==='control'){
     let data=null;
     try{if(control)data=await control(command)}catch{monitor.record('error','Panel-Befehl fehlgeschlagen')}

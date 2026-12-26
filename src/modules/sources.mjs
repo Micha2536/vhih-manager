@@ -4,7 +4,7 @@ import path from 'node:path';
 export const sources=[
   {id:'modbus',name:'Modbus TCP',description:'Messwerte aus Eingangs- und Halteregistern lesen und pro Gerät zusammenfassen.'},
   {id:'mqtt',name:'MQTT-Eingang',description:'Sensordaten empfangen und Schalter über eigene MQTT-Themen bedienen.'},
-  {id:'motionblinds',name:'MotionBlinds',description:'Rollos über die lokale MotionBlinds-Bridge positionieren und anhalten.'},
+  {id:'motionblinds',name:'MotionBlinds',description:'Gateway abfragen, Rollos auswählen und einzeln steuern.'},
   {id:'velux',name:'VELUX ACTIVE',description:'Positionen über die VELUX-Cloud abfragen und Antriebe mit eigenen API-Zugangsdaten steuern.'}
 ];
 export const measurements={
