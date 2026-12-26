@@ -1,3 +1,4 @@
+import {MotionError,UnconfirmedMove} from './motion-udp.mjs';
 import Node from '../node.mjs';
 import Attribute from '../attribute.mjs';
 import shelly from './shelly/index.mjs';
@@ -113,7 +114,15 @@ export function combine(hue,config,send,monitor){
       if(!route&&hue)return hue.control(input);
       if(!route||route.id!==input.nodeId)return {status:409,error:'Gerät nicht verfügbar'};
       try{await route.execute(input.value,input.sender||'Panel');return {ok:true}}
-      catch{return {status:409,error:'Gerät nicht verfügbar oder beschäftigt.'}}
+      catch(err){
+        if(err instanceof MotionError){
+          const sent=err instanceof UnconfirmedMove;
+          monitor.record(sent?'module':'error',(sent?'Fahrbefehl gesendet, Bestätigung fehlt · ':'MotionBlinds · ')+err.message,route.id);
+          if(sent)return {ok:true,confirmed:false};
+          return {status:409,error:err.message};
+        }
+        return {status:409,error:'Gerät nicht verfügbar oder beschäftigt.'};
+      }
     }
   };
 }

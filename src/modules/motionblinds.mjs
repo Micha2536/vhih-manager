@@ -81,14 +81,17 @@ export default {
   id:'motionblinds',discover:devices=>devices.map(describe),
   start(ctx){
     const s=ctx.device.source;
-    return poll(ctx,15,async()=>{
-      const {data}=await requestSaved(s);
+    function update(data){
       const position=measuredPosition(data);
       if(position===null)throw Error('Position fehlt');
       ctx.emit(15,position);
       if(Number.isFinite(data.batteryLevel))ctx.emit(195,data.batteryLevel/100);
       ctx.online(true);
-    });
+    }
+    const {mode}=credentials('motion:'+s.host);
+    const unwatch=client(mode).watch(s.host,s.mac,update);
+    const stop=poll(ctx,15,async()=>update((await requestSaved(s)).data));
+    return ()=>{stop();unwatch()};
   },
   async handleCommand({device,attribute,value}){
     const s=device.source;

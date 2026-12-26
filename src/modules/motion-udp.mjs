@@ -4,6 +4,7 @@ const group='238.0.0.18';
 export const macOf=value=>String(value).replace(/[:-]/g,'').toUpperCase();
 export const validMotorId=value=>/^[A-F0-9]{12}(?:[A-F0-9]{4})?$/.test(value);
 export class MotionError extends Error {}
+export class UnconfirmedMove extends MotionError {}
 
 export function measuredPosition(data){
   const raw=data?.currentPosition??data?.position;
@@ -14,7 +15,15 @@ export function measuredPosition(data){
 export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nodeRed=false){
   const localPort=nodeRed?33465:32200;
   let main,extra,serial=0,ready,secondary=false;
-  const pending=new Map(),seen=new Set();
+  const pending=new Map(),seen=new Set(),watchers=new Map();
+  function watch(host,mac,update){
+    const key=host+'/'+macOf(mac);
+    watchers.set(key,update);
+    return ()=>{
+      if(watchers.get(key)===update)watchers.delete(key);
+      close();
+    };
+  }
   function remember(key){
     seen.add(key);
     if(seen.size>512)seen.delete(seen.values().next().value);
@@ -35,6 +44,13 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
     const request=matches.find(r=>r.id===id)||
       (!id&&matches.length===1&&matches[0].msgType!=='WriteDevice'?matches[0]:null);
     const result=String(reply.actionResult??'').trim().toLowerCase();
+    // A multicast status is a measurement, never a command acknowledgement.
+    if(port===32101&&peer.port===32100&&validMotorId(macOf(reply.mac))&&
+      ['Report','ReadDeviceAck','WriteDeviceAck'].includes(reply.msgType)&&
+      (!reply.deviceType||String(reply.deviceType)==='10000000')&&
+      (!result||result==='success')&&measuredPosition(reply.data)!==null){
+      watchers.get(peer.address+'/'+macOf(reply.mac))?.(reply.data);
+    }
     const fingerprint=[peer.address,macOf(reply.mac),id].join('/');
     if(!request){
       // Some gateways supply their own timestamp. Only use this as a status
@@ -60,8 +76,8 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
     if(error)error.message='UDP '+port+' · '+error.message;
     request.finish(error,{...reply,receivedPort:port});
   }
-  function close(){
-    if(pending.size)return;
+  function close(force=false){
+    if(pending.size||(!force&&watchers.size))return;
     const sockets=[main,extra];
     main=extra=ready=null;secondary=false;
     for(const socket of sockets)if(socket)try{socket.close()}catch{/* already closed */}
@@ -77,7 +93,7 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
           'UDP '+localPort+' konnte nicht geöffnet oder verwendet werden.');
         reject(error);
         for(const entry of pending.values())entry.finish(error);
-        close();
+        close(true);
       });
       udp.on('message',(data,peer)=>receive(data,peer,localPort));
       udp.bind(localPort,()=>{
@@ -131,8 +147,12 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
         if(!grace)grace=setTimeout(()=>finish(null,status),250);
       }
       const entry={sample,host,msgType:request.msgType,mac:request.mac?macOf(request.mac):undefined,id,finish};
-      const timer=setTimeout(()=>finish(new MotionError(entry.mismatch||
-        'Keine passende Antwort auf UDP '+localPort+'. UDP 32101: '+(secondary||'nicht verfügbar')+'.')),timeout);
+      let sent=false;
+      const timer=setTimeout(()=>{
+        const Failure=sent&&request.msgType==='WriteDevice'?UnconfirmedMove:MotionError;
+        finish(new Failure(entry.mismatch||
+        'Keine passende Antwort auf UDP '+localPort+'. UDP 32101: '+(secondary||'nicht verfügbar')+'.'));
+      },timeout);
       function finish(err,reply){
         clearTimeout(grace);
         clearTimeout(timer);
@@ -141,9 +161,10 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
       }
       pending.set(id,entry);
       udp.send(JSON.stringify({...request,msgID:id}),32100,host,err=>{
+        sent=!err;
         if(err)finish(new MotionError('Senden an Gateway auf UDP 32100 fehlgeschlagen.'));
       });
     });
   }
-  return {exchange,close};
+  return {exchange,close,watch};
 }

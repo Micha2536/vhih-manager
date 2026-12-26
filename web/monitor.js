@@ -105,8 +105,9 @@ function deviceControls(card,d){
         const result=await response.json();
         if(!response.ok||!result.ok)throw Error(result.error||'Befehl fehlgeschlagen');
         accepted=true;
-        note.textContent=moduleKinds.includes(d.kind)?'Befehl gesendet':'Von Hue angenommen';
-        setTimeout(()=>{if(!card.pending&&!note.classList.contains('failed'))note.textContent=''},2600);
+        note.textContent=result.confirmed===false?'Gesendet · Bestätigung fehlt. Position prüfen.':
+          moduleKinds.includes(d.kind)?'Befehl gesendet':'Von Hue angenommen';
+        setTimeout(()=>{if(!card.pending&&!note.classList.contains('failed'))note.textContent=''},result.confirmed===false?8500:2600);
       }catch(err){
         note.textContent=err.message||'Keine Antwort von der Bridge';
         note.classList.add('failed');

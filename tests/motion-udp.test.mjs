@@ -134,3 +134,37 @@ test('Node-RED nutzt 33465 und 13 Stellen, fremde Fahrbestätigung wird abgewies
   reply(33465,{msgType:'WriteDeviceAck',mac,msgID:'20261224120000123',data:{position:1}});
   await assert.rejects(task,/Nachrichten-ID/);
 });
+
+test('Multicast aktualisiert nur bekannte Motoren, auch nach der Suche, ohne Fahrbestätigung',async t=>{
+  const {UnconfirmedMove}=await import('../src/modules/motion-udp.mjs');
+  const {watch,exchange,reply,sent,close}=fake(t);
+  const mac='AABBCCDDEEFF0001',positions=[];
+  const stop=watch(host,mac,data=>positions.push(data.currentPosition));
+  const command=exchange(host,{msgType:'WriteDevice',mac,data:{targetPosition:16}});
+  await Promise.resolve();
+  const report={msgType:'Report',mac:mac.toLowerCase(),deviceType:'10000000',data:{currentPosition:16}};
+  reply(32101,report,'192.168.1.99');
+  reply(32101,{...report,mac:'AABBCCDDEEFF0002'});
+  reply(32101,{...report,data:{currentPosition:110}});
+  reply(32101,{...report,actionResult:'invalidAccessToken'});
+  reply(32101,report);
+  await assert.rejects(command,UnconfirmedMove);
+  assert.equal(sent.length,1);
+  close();
+  reply(32101,{...report,data:{currentPosition:35}});
+  stop();
+  reply(32101,report);
+  assert.deepEqual(positions,[16,35]);
+});
+
+test('Passende Fahrantwort per Multicast bleibt bestätigt, Ablehnung bleibt Fehler',async t=>{
+  const {exchange,reply,sent}=fake(t);
+  const mac='AABBCCDDEEFF0001';
+  for(const actionResult of ['success','invalidAccessToken']){
+    const command=exchange(host,{msgType:'WriteDevice',mac});
+    await Promise.resolve();
+    reply(32101,{msgType:'WriteDeviceAck',mac,msgID:sent.at(-1).data.msgID,actionResult});
+    if(actionResult==='success')assert.equal((await command).receivedPort,32101);
+    else await assert.rejects(command,/lehnt/);
+  }
+});

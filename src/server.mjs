@@ -135,7 +135,7 @@ async function api(req,res){
     if([15,135].includes(type)&&!['motionblinds-'+nodeId,'velux-'+nodeId].includes(rid))return error('Ungültiger Antrieb');
     const result=await workerRequest('control',{nodeId,rid,type,value,instance});
     if(!result)return error('Keine Antwort vom Bridge-Dienst.',503);
-    return result.ok?json({ok:true}):error(result.error,result.status);
+    return result.ok?json({ok:true,confirmed:result.confirmed}):error(result.error,result.status);
   }
   busy=true;
   try {
