@@ -9,10 +9,10 @@ function fake(t){
   const sockets={},sent=[];
   const client=transport(()=>{
     const socket=new EventEmitter();
-    socket.bind=(port,...args)=>{sockets[port]=socket;args.at(-1)()};
+    socket.bind=(port,...args)=>{socket.port=port;sockets[port]=socket;args.at(-1)()};
     socket.addMembership=()=>{};
     socket.close=()=>{};
-    socket.send=(data,port,address,done)=>{sent.push({data:JSON.parse(data),port,address});done()};
+    socket.send=(data,port,address,done)=>{sent.push({data:JSON.parse(data),port,address,from:socket.port});done()};
     return socket;
   },50);
   t.after(client.close);
@@ -86,4 +86,20 @@ test('Positionsantworten ohne msgID bleiben auch bei umgekehrter Reihenfolge get
   await Promise.resolve();
   for(const i of [1,0])reply(32200,{msgType:'ReadDeviceAck',mac:macs[i],data:{currentPosition:i*80}});
   assert.deepEqual((await Promise.all(tasks)).map(r=>r.data.currentPosition),[0,80]);
+});
+test('Statusabfrage von 32200 an 32100, Rückmeldung auf beiden Empfangsports mit 17-stelliger ID',async t=>{
+  const {exchange,sent,reply}=fake(t);
+  const mac='1122334455660001';
+  for(const port of [32200,32101]){
+    const task=exchange(host,{msgType:'ReadDevice',mac});
+    await Promise.resolve();
+    const message=sent.at(-1);
+    assert.equal(message.from,32200);
+    assert.equal(message.port,32100);
+    const msgID=message.data.msgID;
+    assert.match(msgID,/^\d{17}$/);
+    reply(port,{msgType:'ReadDeviceAck',mac,msgID,data:{currentPosition:50}});
+    assert.equal((await task).receivedPort,port);
+  }
+  assert.notEqual(sent[0].data.msgID,sent[1].data.msgID);
 });

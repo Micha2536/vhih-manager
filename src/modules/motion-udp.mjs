@@ -8,9 +8,14 @@ export class MotionError extends Error {}
 export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
   let main,extra,serial=0,ready,secondary=false;
   const pending=new Map();
-  function receive(bytes,peer){
+  function receive(bytes,peer,port){
     let reply;
-    try{const raw=JSON.parse(bytes);reply=raw?.payload??raw}catch{return}
+    try{
+      // Numeric 17-digit timestamps can exceed Number.MAX_SAFE_INTEGER.
+      const raw=JSON.parse(bytes.toString(),(key,value,context)=>
+        key==='msgID'&&typeof value==='number'&&context?.source?context.source:value);
+      reply=raw?.payload??raw;
+    }catch{return}
     if(!reply?.msgType)return;
     const matches=[...pending.values()].filter(r=>r.host===peer.address&&
       reply.msgType===r.msgType+'Ack'&&(!r.mac||macOf(reply.mac)===r.mac));
@@ -19,14 +24,18 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
     const request=matches.find(r=>r.id===id)||
       (!id&&matches.length===1&&matches[0].msgType!=='WriteDevice'?matches[0]:null);
     if(!request){
-      for(const r of matches)r.mismatch=true;
+      for(const r of matches){
+        const size=/^\d{1,20}$/.test(id)?id.length+' Stellen':id?'anderes Format':'fehlt';
+        r.mismatch='UDP '+port+' · '+r.msgType+'Ack · Nachrichten-ID '+(id?'weicht ab ('+size+')':'fehlt')+'.';
+      }
       return;
     }
     const result=String(reply.actionResult??'').trim().toLowerCase();
     const error=result&&result!=='success'?new MotionError(
       /access.?token|invalid.?key|auth.?fail/.test(result)?
         'Gateway lehnt den accessToken ab. Secretcode prüfen.':'Gateway hat die Anfrage abgelehnt.'):null;
-    request.finish(error,reply);
+    if(error)error.message='UDP '+port+' · '+error.message;
+    request.finish(error,{...reply,receivedPort:port});
   }
   function close(){
     if(pending.size)return;
@@ -47,23 +56,33 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
         for(const entry of pending.values())entry.finish(error);
         close();
       });
-      udp.on('message',receive);
+      udp.on('message',(data,peer)=>receive(data,peer,32200));
       udp.bind(32200,()=>{
         if(main!==udp)return;
         try{udp.addMembership(group)}catch{/* unicast is still available */}
-        // Only receive multicast here. Leave unicast to other services.
-        const listener=extra=create({type:'udp4',reuseAddr:true});
-        listener.on('message',receive);
-        listener.on('error',()=>{
-          if(extra!==listener)return;
-          secondary=false;
-          resolve(udp);
-        });
-        listener.bind(32101,group,()=>{
-          if(extra!==listener)return;
-          try{listener.addMembership(group);secondary=true}catch{/* optional multicast */}
-          resolve(udp);
-        });
+        // Keep 32200 as the only source port. Listen for both reply paths
+        // on 32101 if free, without taking unicast from another service.
+        function listen(multicastOnly){
+          const listener=extra=create({type:'udp4',reuseAddr:multicastOnly});
+          listener.on('message',(data,peer)=>receive(data,peer,32101));
+          listener.on('error',()=>{
+            if(extra!==listener)return;
+            secondary=false;
+            try{listener.close()}catch{/* bind failed */}
+            if(!multicastOnly)return listen(true);
+            resolve(udp);
+          });
+          listener.bind(32101,multicastOnly?group:'0.0.0.0',()=>{
+            if(extra!==listener)return;
+            secondary=multicastOnly?'nur Multicast':'Unicast';
+            try{
+              listener.addMembership(group);
+              if(!multicastOnly)secondary='Unicast und Multicast';
+            }catch{if(multicastOnly)secondary=false}
+            resolve(udp);
+          });
+        }
+        listen(false);
       });
     });
     return ready;
@@ -82,11 +101,11 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
   async function send(host,request){
     const udp=await open();
     return new Promise((resolve,reject)=>{
-      const id=String(serial=Math.max(Date.now(),serial+1));
+      serial=Math.max(Date.now(),serial+1);
+      const id=new Date(serial).toISOString().replace(/\D/g,'');
       const entry={host,msgType:request.msgType,mac:request.mac?macOf(request.mac):undefined,id,finish};
-      const timer=setTimeout(()=>finish(new MotionError(entry.mismatch?
-        'Gateway antwortet mit abweichender Nachrichten-ID. Parallele Abfragen prüfen.':
-        'Keine passende Gateway-Antwort auf UDP '+(secondary?'32200 oder 32101.':'32200. Multicast 32101 nicht verfügbar.'))),timeout);
+      const timer=setTimeout(()=>finish(new MotionError(entry.mismatch||
+        'Keine passende Antwort auf UDP 32200. UDP 32101: '+(secondary||'nicht verfügbar')+'.')),timeout);
       function finish(err,reply){
         clearTimeout(timer);
         pending.delete(id);

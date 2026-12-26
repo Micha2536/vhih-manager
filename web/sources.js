@@ -167,7 +167,7 @@ function motionEditor(root,source){
     box.disabled=locked;box.checked=!!current&&!locked;
     const info=make('span');
     const position=motor.position==null?'':' · '+motor.position+' %';
-    info.append(make('strong',existing?.name||motor.name),make('small',motor.mac+position));
+    info.append(make('strong',existing?.name||motor.name),make('small',motor.mac+position+(motor.port?' · UDP '+motor.port:'')));
     if(motor.issue)info.append(make('small',motor.issue));
     label.append(box,info);
     if(existing)label.append(make('span',current?'Aktuell':'Angelegt','badge ready'));

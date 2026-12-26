@@ -51,6 +51,7 @@ export async function discoverMotion({host,key},send=exchange){
     if(Date.now()>deadline)break;
     try{
       const reply=await send(host,{msgType:'ReadDevice',deviceType:'10000000',mac:motorAddress(list,motor.mac),accessToken});
+      if(reply?.receivedPort)motor.port=reply.receivedPort;
       const pos=measuredPosition(reply?.data);
       if(pos===null)motor.issue='ReadDeviceAck ohne gültige Position.';
       else{motor.position=pos;verified=true}
