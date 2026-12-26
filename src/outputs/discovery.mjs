@@ -66,7 +66,8 @@ export function discovery(row,c,uid,writable){
     const cover={platform:'cover',name:'Position',device_class:'blind',unique_id:id+'_cover',
       position_topic:config.state_topic,position_template:'{{ value_json.position }}',
       value_template:'{{ value_json.cover_state }}',position_open:0,position_closed:100};
-    state.cover_state=c[15].value===100?'closed':'open';
+    const direction=kind==='motionblinds'?c[135]?.value:null;
+    state.cover_state=direction===3?'opening':direction===4?'closing':c[15].value===100?'closed':'open';
     state.position=c[15].value;
     if(writable){
       cover.set_position_topic=base+'/position/set';

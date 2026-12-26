@@ -1,8 +1,8 @@
-# vHiH Manager · Alpha 6.8
+# vHiH Manager · Alpha 6.9
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
-**Neu in Alpha 6.8** · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-67)
+**Neu in Alpha 6.9** · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-68)
 
 ![Modulübersicht mit Testlicht](docs/manager.png)
 
@@ -17,13 +17,13 @@ Bei einer Neuinstallation den folgenden Installationsblock mit **`bash install.s
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 6.7
+## Update von Alpha 1 bis 6.8
 
-Kopiere `vhih-manager-alpha6.8.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha6.9.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha6.8.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha6.9.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -35,7 +35,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha6.8.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha6.9.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -92,6 +92,8 @@ Der Eintrag `mqtt:IP:Port` gilt für den Eingangsbroker. Verwende einen eigenen 
 ### Antriebe
 
 **MotionBlinds in der homee-App** · Der Manager verwendet für Rollos das Profil 2004 und das Symbol `nodeicon_shutter`. Bestehende Geräte- und Attribut-IDs bleiben erhalten. Unter **Live-Log → System** zeigen `GET:all` und `GET:Nodes` die über die Verbindung gesendeten MotionBlinds-IDs. Damit lässt sich der Versand prüfen. Die Anzeige in der App bestätigt der Eintrag nicht.
+
+**Fahrzustand** · Attribut 135 meldet 0 für geöffnet, 1 für geschlossen, 2 für gestoppt, 3 für öffnet und 4 für schließt. Nur 0, 1 und 2 sind als Befehle zulässig. Der Manager leitet die Richtung beim Versand aus dem Befehl und der letzten gemessenen Position ab. Ein Positionsreport beendet die Fahranzeige. 0 % entspricht geöffnet und 100 % geschlossen. Zwischenpositionen gelten bei einem abschließenden Report als gestoppt. Ohne Report beendet eine Abfrage am Ziel oder nach 30 Sekunden ohne Positionsänderung die Fahranzeige. Bei externer Bedienung ohne Startmeldung wird der gemeldete Endzustand angezeigt.
 
 **MotionBlinds einrichten**
 

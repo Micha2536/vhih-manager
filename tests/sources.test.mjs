@@ -128,3 +128,43 @@ test('VELUX aktualisiert Zugang einmal, prüft Ziel und invertiert Position',asy
   assert.equal(body.home.modules[0].target_position,70);
   await assert.rejects(client.move({...s,motor:'other'},15,10));
 });
+
+test('HiH und Panel verwenden dieselbe Motorinstanz, MQTT folgt und Statuscodes sind keine Befehle',async t=>{
+  const {default:motion,motionState}=await import('../src/modules/motionblinds.mjs');
+  const sent=[],writes=[],states=[];
+  t.mock.method(motion,'start',ctx=>{
+    ctx.motion=motionState(ctx.emit);
+    states.push(ctx.motion);
+    ctx.motion.update({position:0});
+    ctx.online(true);
+  });
+  t.mock.method(motion,'handleCommand',ctx=>ctx.motion.command(ctx.attribute.type,ctx.value,
+    async(data,onSent)=>{writes.push(data);onSent()}));
+  const cfg=changeDevice(add('motionblinds',{host,mac:'AABBCCDDEEFF0001'}),
+    {action:'add',module:'motionblinds',source:{host,mac:'AABBCCDDEEFF0002'},name:'Zwei'});
+  const runtime=combine(null,cfg,msg=>{if(msg.attribute)sent.push({...msg.attribute})},{record(){}});
+  runtime.start();
+  const [first,second]=runtime.model.entries;
+  const controls=runtime.model.controls.get(first.node.id);
+  const mqtt=()=>discovery(first,controls,'test',true).state;
+  const direction=first.node.attributes[1];
+  assert.equal(direction.maximum,4);
+  assert.equal(controls[135].max,2);
+  await runtime.command(direction.id,first.node.id,1,'HiH');
+  assert.equal(mqtt().cover_state,'closing');
+  assert.equal(second.node.attributes[1].current_value,0);
+  assert.equal(direction.target_value,1);
+  assert.equal(direction.last_value,0);
+  await runtime.command(direction.id,first.node.id,0,'HiH');
+  assert.equal(mqtt().cover_state,'opening');
+  states[0].update({position:0},'Report');
+  assert.equal(mqtt().cover_state,'open');
+  const panel=(type,value)=>runtime.control({rid:first.rid,nodeId:first.node.id,type,value});
+  assert.ok((await panel(15,100)).ok);
+  states[0].update({position:100},'Report');
+  assert.equal(mqtt().cover_state,'closed');
+  await assert.rejects(runtime.command(direction.id,0,3),/Ungültiger Wert/);
+  assert.equal((await panel(135,4)).status,409);
+  assert.deepEqual(writes,[{operation:0},{operation:1},{targetPosition:100}]);
+  assert.deepEqual(sent.filter(a=>a.id===direction.id).map(a=>a.current_value),[0,4,3,0,4,1]);
+});

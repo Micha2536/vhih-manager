@@ -51,14 +51,15 @@ export function combine(hue,config,send,monitor){
           node.state_changed=Math.floor(Date.now()/1000);
           send({node},'module');
         },
-        emit(type,value,instance=0){
+        emit(type,value,instance=0,target=value){
           const a=node.attributes.find(x=>x.type===type&&x.instance===instance);
           if(!a||!Number.isFinite(value)||value<a.minimum||value>a.maximum)return false;
           const control=values[keyOf(type,instance)];
           if(control)control.value=value;
-          if(a.current_value===value)return true;
+          if(a.current_value===value&&a.target_value===target)return true;
           a.last_value=a.current_value;
-          a.target_value=a.current_value=value;
+          a.target_value=target;
+          a.current_value=value;
           a.last_changed=Math.floor(Date.now()/1000);
           send({attribute:a},'module');
           return true;
@@ -75,12 +76,13 @@ export function combine(hue,config,send,monitor){
         node.attributes.push(a);
         if(!a.editable)continue;
         const key=keyOf(a.type,instance);
-        values[key]={min:0,max:a.maximum,value:v};
+        const commandMax=field.commandMax??a.maximum;
+        values[key]={min:0,max:commandMax,value:v};
         if(device.module==='mqtt')values[key].name=field.name;
         if(field.channel!==undefined)values[key].channel=field.channel;
         const execute=(value,sender)=>ctx.enqueue(async()=>{
           if(!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');
-          if(!Number.isInteger(value)||value<0||value>a.maximum)throw Error('Ungültiger Wert');
+          if(!Number.isInteger(value)||value<0||value>commandMax)throw Error('Ungültiger Wert');
           ctx.busy=true;
           try{
             await provider.handleCommand({...ctx,attribute:a,channel:field.channel,value});

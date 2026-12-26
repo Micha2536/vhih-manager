@@ -125,3 +125,51 @@ test('Node-RED sendet den fertigen Token je nach Befehl mit passender Schreibwei
   assert.ok(!JSON.stringify(found).includes(token));
   await motionRequest({host,mode,mac:motors[0].mac},token,{targetPosition:75},send);
 });
+
+test('UpDown folgt der Fahrt und den Endlagen, Positionsziel bleibt vom Messwert getrennt',async()=>{
+  const {motionState}=await import('../src/modules/motionblinds.mjs');
+  const values={},state=motionState((type,value,instance,target)=>{values[type]=[value,target]});
+  const send=async(data,sent)=>sent();
+  const report=currentPosition=>state.update({currentPosition},'Report');
+  report(0);
+  assert.deepEqual(values[135],[0,0]);
+  await state.command(135,1,send);
+  assert.deepEqual(values[135],[4,1]);
+  state.update({currentPosition:0});
+  assert.deepEqual(values[135],[4,1]);
+  report(100);
+  assert.deepEqual(values[135],[1,1]);
+  await state.command(15,35,send);
+  assert.deepEqual(values[135],[3,0]);
+  assert.equal(values[15][0],100);
+  report(35);
+  assert.deepEqual(values[135],[2,2]);
+  await state.command(15,80,send);
+  assert.deepEqual(values[135],[4,1]);
+  await state.command(135,2,send);
+  assert.deepEqual(values[135],[2,2]);
+  report(56);
+  await state.command(135,0,send);
+  assert.deepEqual(values[135],[3,0]);
+  report(0);
+  assert.deepEqual(values[135],[0,0]);
+});
+
+test('Ablehnung, fehlende Bestätigung, früher Report und ausbleibender Report',async()=>{
+  const {motionState}=await import('../src/modules/motionblinds.mjs');
+  const {UnconfirmedMove}=await import('../src/modules/motion-udp.mjs');
+  let time=0,current;
+  const state=motionState((type,value)=>{if(type===135)current=value},()=>time);
+  state.update({position:100});
+  await assert.rejects(state.command(135,0,async(_,sent)=>{sent();throw Error('rejected')}));
+  assert.equal(current,1);
+  await assert.rejects(state.command(135,0,async(_,sent)=>{sent();throw new UnconfirmedMove()}));
+  assert.equal(current,3);
+  time=15000;state.update({position:66});
+  time=30000;state.update({position:55});
+  assert.equal(current,3);
+  time=60000;state.update({position:55});
+  assert.equal(current,2);
+  await state.command(135,1,async(_,sent)=>{sent();state.update({position:100},'Report')});
+  assert.equal(current,1);
+});

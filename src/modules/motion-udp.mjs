@@ -51,7 +51,7 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
       ['Report','ReadDeviceAck'].includes(reply.msgType)&&
       (!reply.deviceType||String(reply.deviceType)==='10000000')&&
       (!result||result==='success')&&measuredPosition(reply.data)!==null){
-      watchers.get(peer.address+'/'+macOf(reply.mac))?.(reply.data);
+      watchers.get(peer.address+'/'+macOf(reply.mac))?.(reply.data,reply.msgType);
     }
     const fingerprint=[peer.address,macOf(reply.mac),id].join('/');
     if(!request){
@@ -132,14 +132,14 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
   // leave a single unambiguous list request per gateway. Never cache a
   // completed response or combine authenticated motor commands.
   const lists=new Map();
-  function exchange(host,request){
-    if(request.msgType!=='GetDeviceList')return send(host,request);
+  function exchange(host,request,onSent){
+    if(request.msgType!=='GetDeviceList')return send(host,request,onSent);
     if(!lists.has(host)){
       lists.set(host,send(host,request).finally(()=>lists.delete(host)));
     }
     return lists.get(host);
   }
-  async function send(host,request){
+  async function send(host,request,onSent){
     const udp=await open();
     return new Promise((resolve,reject)=>{
       serial=Math.max(Date.now(),serial+1);
@@ -164,6 +164,7 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
       pending.set(id,entry);
       udp.send(JSON.stringify({...request,msgID:id}),32100,host,err=>{
         sent=!err;
+        if(sent&&pending.has(id))onSent?.();
         if(err)finish(new MotionError('Senden an Gateway auf UDP 32100 fehlgeschlagen.'));
       });
     });

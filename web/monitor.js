@@ -22,6 +22,7 @@ function value(a){
   const v=a.value;
   if(v==null)return '–';
   if(a.type===1)return v?'Ein':'Aus';
+  if(a.type===135)return ['Geöffnet','Geschlossen','Gestoppt','Öffnet','Schließt'][v]??String(v);
   if(a.type===25)return v?'Bewegung':'Keine Bewegung';
   if(a.type===23)return '#'+Number(v).toString(16).padStart(6,'0').toUpperCase();
   if(a.type===40)return v===1?'Gedrückt':'Losgelassen';
@@ -200,7 +201,10 @@ function drawDevices(){
     const ui=deviceControls(card,d);
     label.append(ui.note);
     const summary=card.firstChild;
-    const current=d.controls?.[1]?ui.toggle:field('span',d.status==='present'&&d.attrs.length?value(d.attrs[0]):'–','value');
+    const direction=d.kind==='motionblinds'&&d.attrs.find(a=>a.type===135);
+    const summaryValue=d.status==='present'&&d.attrs.length?
+      value(d.attrs[0])+(direction?' · '+value(direction):''):'–';
+    const current=d.controls?.[1]?ui.toggle:field('span',summaryValue,'value');
     if(!summary.childNodes.length)summary.append(field('span','#'+d.id,'num'),label,field('span'),current);
     else summary.children[1].replaceWith(label);
     summary.children[2].replaceWith(field('span',states[d.status],'state '+d.status));
@@ -232,7 +236,7 @@ function drawLog(){
     if(title)info.append(field('small',text));
     if(e.sender)info.append(field('small',e.sender));
     const t=field('time',time(e.time)); t.title=date(e.time);
-    row.append(t,field('b',directions[e.direction],e.direction),info,field('span',e.value==null?'':e.type?value(e):e.value===1?'Erreichbar':'Unerreichbar'));
+    row.append(t,field('b',directions[e.direction],e.direction),info,field('span',e.value==null?'':e.type===135&&e.text.startsWith('Befehl')?['Auf','Ab','Stopp'][e.value]:e.type?value(e):e.value===1?'Erreichbar':'Unerreichbar'));
     fragment.append(row);
   }
   if(!fragment.childNodes.length)fragment.append(field('p','Keine passenden Meldungen.','empty'));

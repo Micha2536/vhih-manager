@@ -1,4 +1,4 @@
-import {transport,measuredPosition,macOf,validMotorId,MotionError} from './motion-udp.mjs';
+import {transport,measuredPosition,macOf,validMotorId,MotionError,UnconfirmedMove} from './motion-udp.mjs';
 import {createCipheriv} from 'node:crypto';
 import {credentials,describe,poll} from './sources.mjs';
 
@@ -9,9 +9,9 @@ function auth(mode,key,list,write=false){
   if(!/^[a-fA-F0-9]{32}$/.test(key))throw new MotionError('Access Token prüfen.');
   return write?{accessToken:key}:{AccessToken:key};
 }
-function requestSaved(source,data){
+function requestSaved(source,data,onSent){
   const {key,mode}=credentials('motion:'+source.host);
-  return motionRequest({...source,mode},key,data);
+  return motionRequest({...source,mode},key,data,undefined,onSent);
 }
 export async function scanMotion(args){
   try{return await discoverMotion(args)}
@@ -68,24 +68,70 @@ export async function discoverMotion({host,key,mode},send=client(mode).exchange)
   }
   return {devices,verified};
 }
-export async function motionRequest({host,mac,mode},key,data,send=client(mode).exchange){
+export async function motionRequest({host,mac,mode},key,data,send=client(mode).exchange,onSent){
   if(typeof key!=='string'||!key.trim())throw Error('Bridge-Schlüssel fehlt');
   const list=await send(host,{msgType:'GetDeviceList'});
   if(!Array.isArray(list?.data))throw Error('Geräteliste fehlt');
-  return send(host,{msgType:data?'WriteDevice':'ReadDevice',deviceType:'10000000',mac:motorAddress(list,mac),...auth(mode,key,list,!!data),data});
+  return send(host,{msgType:data?'WriteDevice':'ReadDevice',deviceType:'10000000',mac:motorAddress(list,mac),...auth(mode,key,list,!!data),data},onSent);
 }
 export function motionCommand(type,value){
   return type===15?{targetPosition:value}:{operation:[1,0,2][value]};
+}
+// homee UpDown uses 0/1/2 for commands and 3/4 only for movement.
+export function motionState(emit,now=Date.now){
+  let position=null,move=null,revision=0;
+  function publish(){
+    const idle=position===0?0:position===100?1:2;
+    const state=move?.state??idle;
+    emit(135,state,0,state===3?0:state===4?1:state);
+  }
+  function update(data,kind){
+    const value=measuredPosition(data);
+    if(value===null)throw Error('Position fehlt');
+    // A poll can return the previous position while the motor is travelling.
+    if(move){
+      if(kind==='Report'||move.state===2||value===move.goal)move=null;
+      else if(value!==position)move.changed=now();
+      else if(now()-move.changed>=30000)move=null;
+    }
+    position=value;
+    if(!move)revision++;
+    emit(15,value);
+    publish();
+    if(Number.isFinite(data.batteryLevel))emit(195,data.batteryLevel/100);
+  }
+  async function command(type,value,write){
+    let previous;
+    let sentAt;
+    try{
+      await write(motionCommand(type,value),()=>{
+        previous=move;
+        sentAt=revision;
+        const goal=type===15?value:[0,100,null][value];
+        if(goal===null)move={state:2,goal};
+        else if(goal===position&&move&&move.state!==2&&goal!==move.goal){
+          move={state:move.state===3?4:3,goal,changed:now()};
+        }else if(goal===position)move=null;
+        else move={state:goal<position?3:4,goal,changed:now()};
+        publish();
+      });
+    }catch(error){
+      if(sentAt===revision&&!(error instanceof UnconfirmedMove)){
+        move=previous;
+        publish();
+      }
+      throw error;
+    }
+  }
+  return {update,command};
 }
 export default {
   id:'motionblinds',discover:devices=>devices.map(describe),
   start(ctx){
     const s=ctx.device.source;
-    function update(data){
-      const position=measuredPosition(data);
-      if(position===null)throw Error('Position fehlt');
-      ctx.emit(15,position);
-      if(Number.isFinite(data.batteryLevel))ctx.emit(195,data.batteryLevel/100);
+    ctx.motion=motionState(ctx.emit);
+    function update(data,kind){
+      ctx.motion.update(data,kind);
       ctx.online(true);
     }
     const {mode}=credentials('motion:'+s.host);
@@ -93,8 +139,8 @@ export default {
     const stop=poll(ctx,15,async()=>update((await requestSaved(s)).data));
     return ()=>{stop();unwatch()};
   },
-  async handleCommand({device,attribute,value}){
+  async handleCommand({device,attribute,value,motion}){
     const s=device.source;
-    await requestSaved(s,motionCommand(attribute.type,value));
+    await motion.command(attribute.type,value,(data,onSent)=>requestSaved(s,data,onSent));
   }
 };
