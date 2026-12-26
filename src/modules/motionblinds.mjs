@@ -1,4 +1,4 @@
-import {transport,macOf,MotionError} from './motion-udp.mjs';
+import {transport,macOf,validMotorId,MotionError} from './motion-udp.mjs';
 import {createCipheriv} from 'node:crypto';
 import {credentials,describe,poll} from './sources.mjs';
 
@@ -14,6 +14,12 @@ function access(list,key){
   cipher.setAutoPadding(false);
   return Buffer.concat([cipher.update(list.token),cipher.final()]).toString('hex').toUpperCase();
 }
+// Compare normalized IDs but preserve the exact hex case used by the gateway.
+function motorAddress(list,mac){
+  const entry=list.data.find(d=>String(d?.deviceType)==='10000000'&&macOf(d.mac)===mac);
+  if(!entry)throw Error('Motor fehlt');
+  return entry.mac.replace(/[:-]/g,'');
+}
 export async function discoverMotion({host,key},send=exchange){
   if(typeof key!=='string'||Buffer.byteLength(key)!==16)throw Error('Secretcode prüfen');
   const list=await send(host,{msgType:'GetDeviceList'});
@@ -21,7 +27,7 @@ export async function discoverMotion({host,key},send=exchange){
   const motors=new Map();
   for(const item of list.data){
     const mac=macOf(item?.mac);
-    if(String(item?.deviceType)!=='10000000'||!/^[A-F0-9]{12}$/.test(mac)||motors.has(mac))continue;
+    if(String(item?.deviceType)!=='10000000'||typeof item.mac!=='string'||!validMotorId(mac)||motors.has(mac))continue;
     const name=typeof item.name==='string'?item.name.replace(/[\x00-\x1f]/g,'').trim().slice(0,60):'';
     motors.set(mac,{mac,name:name||'Rollo '+mac.slice(-6)});
   }
@@ -32,7 +38,7 @@ export async function discoverMotion({host,key},send=exchange){
   let verified=false;
   for(let i=0;i<Math.min(devices.length,6)&&!verified;i+=3){
     await Promise.allSettled(devices.slice(i,i+3).map(async motor=>{
-      const reply=await send(host,{msgType:'ReadDevice',deviceType:'10000000',mac:motor.mac,accessToken});
+      const reply=await send(host,{msgType:'ReadDevice',deviceType:'10000000',mac:motorAddress(list,motor.mac),accessToken});
       const pos=reply?.data?.currentPosition;
       if(Number.isFinite(pos)&&pos>=0&&pos<=100){motor.position=pos;verified=true}
     }));
@@ -42,11 +48,9 @@ export async function discoverMotion({host,key},send=exchange){
 export async function motionRequest({host,mac},key,data,send=exchange){
   if(typeof key!=='string'||Buffer.byteLength(key)!==16)throw Error('Bridge-Schlüssel fehlt');
   const list=await send(host,{msgType:'GetDeviceList'});
-  if(typeof list.token!=='string'||Buffer.byteLength(list.token)!==16||
-    !list.data?.some(d=>macOf(d.mac)===mac&&String(d.deviceType)==='10000000'))
-    throw Error('Motor fehlt');
+  if(!Array.isArray(list?.data))throw Error('Geräteliste fehlt');
   const accessToken=access(list,key);
-  return send(host,{msgType:data?'WriteDevice':'ReadDevice',deviceType:'10000000',mac,accessToken,data});
+  return send(host,{msgType:data?'WriteDevice':'ReadDevice',deviceType:'10000000',mac:motorAddress(list,mac),accessToken,data});
 }
 export function motionCommand(type,value){
   return type===15?{targetPosition:value}:{operation:[1,0,2][value]};

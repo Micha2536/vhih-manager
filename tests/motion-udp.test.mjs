@@ -62,3 +62,28 @@ test('Belegter UDP-Port wird erkannt und nach Freigabe wieder verwendet',async t
   finally{blocker.close();await once(blocker,'close')}
   assert.deepEqual((await client.exchange('127.0.0.1',{msgType:'GetDeviceList'})).data,[]);
 });
+
+test('Unicast ohne msgID bei parallelen Listenabfragen: eine Anfrage pro Gateway, kein Cache',async t=>{
+  const {exchange,sent,reply}=fake(t);
+  const list=ip=>exchange(ip,{msgType:'GetDeviceList'});
+  const other='192.168.1.32';
+  const results=Promise.all([list(host),list(host),list(other)]);
+  await Promise.resolve();
+  assert.deepEqual(sent.map(r=>r.address),[host,other]);
+  reply(32200,{msgType:'GetDeviceListAck',data:[2]},other);
+  reply(32200,{msgType:'GetDeviceListAck',data:[1]});
+  assert.deepEqual((await results).map(r=>r.data),[[1],[1],[2]]);
+  const next=list(host);
+  await Promise.resolve();
+  assert.equal(sent.length,3);
+  reply(32200,{msgType:'GetDeviceListAck',data:[3]});
+  assert.deepEqual((await next).data,[3]);
+});
+test('Positionsantworten ohne msgID bleiben auch bei umgekehrter Reihenfolge getrennt',async t=>{
+  const {exchange,reply}=fake(t);
+  const macs=['112233445501','112233445502'];
+  const tasks=macs.map(mac=>exchange(host,{msgType:'ReadDevice',mac}));
+  await Promise.resolve();
+  for(const i of [1,0])reply(32200,{msgType:'ReadDeviceAck',mac:macs[i],data:{currentPosition:i*80}});
+  assert.deepEqual((await Promise.all(tasks)).map(r=>r.data.currentPosition),[0,80]);
+});

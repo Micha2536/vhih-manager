@@ -72,3 +72,25 @@ test('Eine Übernahme für mehrere Motoren, bestehende Daten und Zuordnungen ble
   const next=await setup.search({host,key:''},probe);
   assert.throws(()=>setup.prepare(updated,{...input,scan:next.token,motors:[{...motors[0],name:'Neu'}]}),/Antrieb/);
 });
+
+test('Protokoll 0.9: Gateway ignorieren, beide 16-stelligen Motor-IDs behalten und getrennt ansprechen',async()=>{
+  const {motionRequest}=await import('../src/modules/motionblinds.mjs');
+  const gateway='aabbccddeeff';
+  const ids=['0001','0002'].map(n=>gateway+n);
+  const ack={msgType:'GetDeviceListAck',mac:gateway,deviceType:'02000001',ProtocolVersion:'0.9',
+    token:'a'.repeat(16),data:[{mac:gateway,deviceType:'02000001'},
+      ...ids.map(mac=>({mac,deviceType:'10000000'}))]};
+  const reads=[];
+  const send=async(_,r)=>{
+    if(r.msgType==='GetDeviceList')return ack;
+    reads.push(r.mac);
+    return {data:{currentPosition:r.mac===ids[0]?0:95}};
+  };
+  const setup=motionSetup({keyFor:()=>key});
+  const found=await setup.search({host,key},args=>discoverMotion(args,send));
+  assert.deepEqual(found.devices.map(d=>d.position),[0,95]);
+  const {updated}=setup.prepare({},{action:'add',scan:found.token,motors:found.devices,route:'hih'});
+  assert.deepEqual(updated.devices.map(d=>d.source.mac),ids.map(id=>id.toUpperCase()));
+  await motionRequest(updated.devices[1].source,key,{targetPosition:75},send);
+  assert.deepEqual(reads,[...ids,ids[1]]);
+});

@@ -1,3 +1,4 @@
+import {macOf,validMotorId} from './motion-udp.mjs';
 import {localIp,dir,read} from '../storage.mjs';
 import path from 'node:path';
 
@@ -33,8 +34,8 @@ export function normalize(module,input,previous){
     out.host=s.host;
   }
   if(module==='motionblinds'){
-    out.mac=text(s.mac).replace(/[:-]/g,'').toUpperCase();
-    check(/^[A-F0-9]{12}$/.test(out.mac),'Motor-MAC mit zwölf Hexadezimalstellen angeben.');
+    out.mac=macOf(text(s.mac));
+    check(validMotorId(out.mac),'Motor-ID mit 12 oder 16 Hexadezimalstellen angeben.');
   }else if(module==='velux'){
     out.home=text(s.home);out.motor=text(s.motor);
     check([out.home,out.motor].every(v=>/^[a-zA-Z0-9:_-]+$/.test(v)),'Haus- und Modul-ID prüfen.');

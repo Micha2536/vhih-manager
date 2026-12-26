@@ -2,6 +2,7 @@ import dgram from 'node:dgram';
 
 const group='238.0.0.18';
 export const macOf=value=>String(value).replace(/[:-]/g,'').toUpperCase();
+export const validMotorId=value=>/^[A-F0-9]{12}(?:[A-F0-9]{4})?$/.test(value);
 export class MotionError extends Error {}
 
 export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
@@ -65,11 +66,22 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
     });
     return ready;
   }
-  async function exchange(host,request){
+  // Some gateways omit msgID. Polling several motors at once must still
+  // leave a single unambiguous list request per gateway. Never cache a
+  // completed response or combine authenticated motor commands.
+  const lists=new Map();
+  function exchange(host,request){
+    if(request.msgType!=='GetDeviceList')return send(host,request);
+    if(!lists.has(host)){
+      lists.set(host,send(host,request).finally(()=>lists.delete(host)));
+    }
+    return lists.get(host);
+  }
+  async function send(host,request){
     const udp=await open();
     return new Promise((resolve,reject)=>{
       const id=String(serial=Math.max(Date.now(),serial+1));
-      const entry={host,msgType:request.msgType,mac:request.mac,id,finish};
+      const entry={host,msgType:request.msgType,mac:request.mac?macOf(request.mac):undefined,id,finish};
       const timer=setTimeout(()=>finish(new MotionError(entry.mismatch?
         'Gateway antwortet mit abweichender Nachrichten-ID. Parallele Abfragen prüfen.':
         'Keine passende Gateway-Antwort auf UDP '+(secondary?'32200 oder 32101.':'32200. Multicast 32101 nicht verfügbar.'))),timeout);
