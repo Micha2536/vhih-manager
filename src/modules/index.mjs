@@ -25,6 +25,7 @@ export function combine(hue,config,send,monitor){
       if(!Number.isSafeInteger(id)||id<10000||reserved.has(id))throw Error('Doppelte Geräte-ID '+id);
       reserved.add(id);
       const node=new Node(device.name,id,def.profile,[]);
+      if(def.image)node.image=def.image;
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
       entries.push(row);
       const values={};

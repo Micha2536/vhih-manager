@@ -53,6 +53,12 @@ async function start(){
   control=runtime.control;
   if(api){
     api.setNodes(nodes);
+    const motors=new Set(model.entries.filter(e=>e.kind==='motionblinds').map(e=>e.node.id));
+    api.on('inventory-sent',(query,list,sender)=>{
+      const ids=list.filter(n=>motors.has(n.id)).map(n=>'#'+n.id);
+      const detail=ids.length?ids.slice(0,12).join(', ')+(ids.length>12?' …':''):'keine';
+      monitor.record('system',query+' · '+list.length+' Geräte gesendet · MotionBlinds '+detail,null,null,null,null,sender);
+    });
     api.on('PUT:attributes',(id,node,target,_parsed,sender)=>{
       if(!hihAttributes.has(Number(id)))return;
       runtime.command(id,node,target,sender).catch(err=>{

@@ -92,11 +92,12 @@ export function describe(device){
     return {device,profile,attributes};
   }
   const attributes=[
-    {name:'Position',type:15,max:100,unit:'%',writable:true},
+    {name:'Position',type:15,max:100,unit:module==='motionblinds'?'%25':'%',writable:true},
     {name:'Auf / Ab / Stopp',type:135,max:2,initial:2,writable:true}
   ];
   if(module==='motionblinds')attributes.push({name:'Akkuspannung',type:195,max:100,step:0.01,unit:'V'});
-  return {device,profile:module==='velux'?2004:2002,attributes};
+  // Match the SHB shutter representation without changing existing attribute IDs.
+  return {device,profile:2004,image:module==='motionblinds'?'nodeicon_shutter':'default',attributes};
 }
 
 // Never include module credentials in the public device configuration.

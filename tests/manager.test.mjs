@@ -129,3 +129,43 @@ for(const mode of ['mqtt','parallel'])test(mode+' mit echtem Testbroker, Freigab
   await withdraw(output,uid,output.ids);
   await until(()=>messages.some(([key,v])=>key===topic&&v===null));
 });
+
+test('HiH liefert beide Rollos mit stabilen IDs über GET:Nodes und GET:all', {timeout:8000},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vhih-rollos-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let config={output:{mode:'hih'},lastDeviceId:10004};
+  for(const n of [1,2])config=changeDevice(config,{action:'add',module:'motionblinds',route:'hih',
+    name:'Rollo '+n,source:{host:'192.168.1.31',mac:'AABBCCDDEEFF000'+n}});
+  const token='a'.repeat(64);
+  for(const [name,value] of Object.entries({config,identity:{uid:'001122334455',token},access:{homee:'b'.repeat(18),admin:'c'.repeat(20)}}))
+    fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify(value));
+  // No gateway credentials, so the worker must publish the nodes even when offline.
+  const proc=fork('src/worker.mjs',[],{env:{...process.env,DATA_DIR:dir},execArgv:[]});
+  t.after(()=>proc.kill());
+  for(let i=0;i<60;i++){
+    proc.send({id:i,view:'devices'});
+    const [{data}]=await once(proc,'message');
+    if(data.ready)break;
+    await delay(30);
+  }
+  const ws=new WebSocket('ws://127.0.0.1:7681/connection?access_token='+token);
+  t.after(()=>ws.terminate());
+  await once(ws,'open');
+  for(const query of ['GET:Nodes','GET:all']){
+    ws.send(query);
+    const message=JSON.parse((await once(ws,'message'))[0]);
+    const nodes=(message.all||message).nodes;
+    assert.deepEqual(nodes.map(n=>n.id),[10005,10006]);
+    for(const n of nodes){
+      assert.equal(n.profile,2004);
+      assert.equal(n.image,'nodeicon_shutter');
+      assert.equal(decodeURIComponent(n.attributes[0].unit),'%');
+      assert.deepEqual(n.attributes.map(a=>[a.id,a.node_id,a.type]),[15,135,195].map((type,i)=>[n.id*10+i+1,n.id,type]));
+    }
+  }
+  proc.send({id:99,view:'events'});
+  const [{data}]=await once(proc,'message');
+  for(const query of ['GET:Nodes','GET:all']){
+    assert.ok(data.events.some(e=>e.text===query+' · 2 Geräte gesendet · MotionBlinds #10005, #10006'&&e.sender.includes('WS-')));
+  }
+});

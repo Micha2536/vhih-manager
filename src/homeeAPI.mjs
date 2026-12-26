@@ -163,6 +163,13 @@ export default class HomeeAPI extends EventEmitter {
     return ws.isHomeeTool ? [toolSystem,...this.nodes.map(toolNode)] : this.nodes;
   }
 
+  sendInventory(ws,query,payload){
+    const nodes=(payload.all||payload).nodes;
+    ws.send(JSON.stringify(payload),err=>{
+      if(!err)this.emit('inventory-sent',query,nodes,ws.sender?.());
+    });
+  }
+
   onWSMessage( message, ws) {
 
     const parsed = parse(message);
@@ -174,7 +181,7 @@ export default class HomeeAPI extends EventEmitter {
       if (iequals( parsed.target, 'nodes')) {
         if ( parsed.commands['nodes'] == 0 ) {
           this.emit('GET:nodes', []);
-          ws.send(JSON.stringify({'nodes': this.nodesFor(ws)}));
+          this.sendInventory(ws,'GET:Nodes',{nodes:this.nodesFor(ws)});
         } else {
           const node=this.nodesFor(ws).find(n=>n.id===Number(parsed.commands.nodes));
           if(node) ws.send(JSON.stringify({node}));
@@ -183,7 +190,7 @@ export default class HomeeAPI extends EventEmitter {
       if(parsed.target==='plans')ws.send(JSON.stringify({plans:[]}));
       if ( parsed.target === 'all') {
         this.emit('GET:all', []);
-        ws.send(JSON.stringify( {'all':
+        this.sendInventory(ws,'GET:all',{'all':
         {
           'nodes': this.nodesFor(ws),
           'users': [
@@ -222,7 +229,7 @@ export default class HomeeAPI extends EventEmitter {
           'settings': new Settings(this.homeeID,this.uid),
           'plans': [],
         },
-        } ));
+        });
       }
       if ( parsed.target === 'settings') {
         this.emit('GET:settings', []);
