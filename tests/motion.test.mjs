@@ -23,7 +23,7 @@ test('MotionBlinds sucht nur Motoren und sendet keine Fahrbefehle',async()=>{
     return {data:{currentPosition:0}};
   });
   assert.deepEqual(requests,['GetDeviceList','ReadDevice','ReadDevice']);
-  assert.deepEqual(result.devices,[motors[0],{...motors[1],position:0}]);
+  assert.deepEqual(result.devices,[{...motors[0],issue:'Statusabfrage fehlgeschlagen.'},{...motors[1],position:0}]);
   assert.equal(result.verified,true);
   assert.ok(!JSON.stringify(result).includes(list.token));
 });
@@ -33,9 +33,11 @@ test('Ohne Statusantwort kein Speichern und kein Überschreiben des bisherigen C
     if(q.msgType==='GetDeviceList')return list;
     throw Error('Read failed');
   }));
-  assert.deepEqual(result,{devices:motors});
+  assert.deepEqual(result.devices.map(d=>d.mac),motors.map(d=>d.mac));
+  assert.ok(result.devices.every(d=>d.issue==='Statusabfrage fehlgeschlagen.'));
+  assert.equal(result.token,undefined);
   assert.throws(()=>setup.prepare({},{motors}));
-  await assert.rejects(setup.search({host,key:'short'},()=>assert.fail()),/Secretcode/);
+  await assert.rejects(setup.search({host,key:'   '},()=>assert.fail()),/Secretcode/);
   await assert.rejects(setup.search({host:'example.org',key},()=>assert.fail()),/IPv4/);
 });
 test('Eine Übernahme für mehrere Motoren, bestehende Daten und Zuordnungen bleiben erhalten',async t=>{
@@ -93,4 +95,14 @@ test('Protokoll 0.9: Gateway ignorieren, beide 16-stelligen Motor-IDs behalten u
   assert.deepEqual(updated.devices.map(d=>d.source.mac),ids.map(id=>id.toUpperCase()));
   await motionRequest(updated.devices[1].source,key,{targetPosition:75},send);
   assert.deepEqual(reads,[...ids,ids[1]]);
+});
+
+test('SHB Server 0.20.31 Referenzwert und bestätigte Positionsformate',async()=>{
+  const {accessTokenFor,measuredPosition}=await import('../src/modules/motionblinds.mjs');
+  assert.equal(accessTokenFor('12345678','1234567890abcdef'),'B9774B99120FC886DCF8D72D906E925D');
+  assert.equal(accessTokenFor('1234567890abcdef','short'),accessTokenFor('1234567890abcdef','short'+'\0'.repeat(11)));
+  assert.equal(measuredPosition({position:'0'}),0);
+  assert.equal(measuredPosition({currentPosition:'84',position:30}),84);
+  for(const raw of ['',null,false,'unknown',-1,101])assert.equal(measuredPosition({currentPosition:raw}),null);
+  assert.equal(measuredPosition({targetPosition:5}),null);
 });

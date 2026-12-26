@@ -1,8 +1,8 @@
-# vHiH Manager · Alpha 6.2
+# vHiH Manager · Alpha 6.3
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
-**Neu in Alpha 6.2** · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-61)
+**Neu in Alpha 6.3** · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-62)
 
 ![Modulübersicht mit Testlicht](docs/manager.png)
 
@@ -17,13 +17,13 @@ Bei einer Neuinstallation den folgenden Installationsblock mit **`bash install.s
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 6.1
+## Update von Alpha 1 bis 6.2
 
-Kopiere `vhih-manager-alpha6.2.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha6.3.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha6.2.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha6.3.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -35,7 +35,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha6.2.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha6.3.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -93,10 +93,12 @@ Der Eintrag `mqtt:IP:Port` gilt für den Eingangsbroker. Verwende einen eigenen 
 
 **MotionBlinds einrichten**
 
-1. Unter **Module → MotionBlinds → Gateway anlegen** die IPv4-Adresse des Gateways und seinen Secretcode (16 Byte) eintragen. Im vorhandenen HTTP-Panel den Code nur im vertrauenswürdigen Heimnetz eingeben.
+1. Unter **Module → MotionBlinds → Gateway anlegen** die IPv4-Adresse des Gateways und seinen festen Secretcode eintragen. Im vorhandenen HTTP-Panel den Code nur im vertrauenswürdigen Heimnetz eingeben.
 2. **Geräte abfragen** lädt die Motoren des Gateways. Der Manager versucht, die Position von bis zu sechs Motoren zu lesen. Für die Übernahme muss mindestens einer antworten. Die Abfrage bewegt keinen Motor.
 3. Ein oder mehrere Rollos auswählen und jeweils einen eindeutigen Namen vergeben. Die MAC kommt direkt vom Gateway. Schon vorhandene Geräte sind gekennzeichnet. Die Auswahl ist zehn Minuten gültig.
 4. Übertragungsweg wählen und **Geräte übernehmen** anklicken. Die ausgewählten Motoren erhalten jeweils eine eigene Geräte-ID. Der Dienst startet einmal neu. Die Anbindung kann danach pro Gerät geändert werden.
+
+**Schlüssel und Token** · Verwende den festen Secret Key des Gateways wie in SHB. Der Manager liest das Feld `token` aus `GetDeviceListAck` und berechnet damit den `accessToken` für `ReadDevice` und `WriteDevice`. Ab Alpha 6.3 wird der Secretcode wie in SHB als UTF-8 auf 16 Byte begrenzt und bei Bedarf mit Nullbytes aufgefüllt. Einen fertigen accessToken hier nicht eintragen. Positionsangaben in `currentPosition` oder `position` werden als Zahl oder Zahlen-Text akzeptiert. Eine fehlende Position ist kein Nachweis für einen falschen Schlüssel.
 
 Der Manager speichert den Code erst bei der Übernahme unter `motion:IP` in `data/modules.json`. Bei späteren Abfragen desselben Gateways das Codefeld leer lassen. Ein geänderter Code gilt nach Bestätigung für alle zugehörigen Motoren. Bisherige Einträge aus Alpha 5 bleiben erhalten. Zum Aktualisieren eines eingerichteten Gateways **Bearbeiten** öffnen, den Code eingeben, erneut abfragen und den bisherigen Motor auswählen.
 

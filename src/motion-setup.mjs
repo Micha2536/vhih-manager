@@ -30,7 +30,7 @@ export function motionSetup(settings=gatewaySettings()){
     if(!localIp(host))throw Error('Lokale IPv4-Adresse des Gateways eingeben.');
     const saved=settings.keyFor(host);
     if(key===''||key==null)key=saved;
-    if(typeof key!=='string'||Buffer.byteLength(key)!==16)throw Error('Secretcode mit 16 Byte eingeben.');
+    if(typeof key!=='string'||!key.trim())throw Error('Secretcode des Gateways eingeben.');
     const result=await probe({host,key});
     if(!result)throw Error('Keine Antwort vom Bridge-Dienst. Dienststatus prüfen.');
     if(result.error)throw Error(result.error);

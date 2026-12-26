@@ -22,8 +22,10 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500){
       for(const r of matches)r.mismatch=true;
       return;
     }
-    const error=reply.actionResult&&reply.actionResult!=='success'?
-      new MotionError('Gateway hat die Anfrage abgelehnt.'):null;
+    const result=String(reply.actionResult??'').trim().toLowerCase();
+    const error=result&&result!=='success'?new MotionError(
+      /access.?token|invalid.?key|auth.?fail/.test(result)?
+        'Gateway lehnt den accessToken ab. Secretcode prüfen.':'Gateway hat die Anfrage abgelehnt.'):null;
     request.finish(error,reply);
   }
   function close(){

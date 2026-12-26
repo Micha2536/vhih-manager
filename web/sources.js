@@ -147,9 +147,9 @@ function motionEditor(root,source){
     seq++;controller?.abort();
     ticket=null;replace=false;rows=[];results.replaceChildren();
     search.disabled=false;
-    key.placeholder=hosts.includes(host.value)?'Gespeichert oder neu':'16 Byte';
+    key.placeholder=hosts.includes(host.value)?'Gespeichert oder neu':'Gateway-Schlüssel';
     notice.textContent=source?'Aktueller Motor · '+source.mac+' · Für Änderungen am Gateway erneut abfragen.':
-      'Bei gespeichertem Code das Feld leer lassen. Der Code gilt für alle Motoren dieses Gateways.';
+      'Bei gespeichertem Code das Feld leer lassen. Den festen Secretcode verwenden. Der accessToken wird automatisch berechnet.';
     $('formError').textContent='';
     refresh();
   }
@@ -168,6 +168,7 @@ function motionEditor(root,source){
     const info=make('span');
     const position=motor.position==null?'':' · '+motor.position+' %';
     info.append(make('strong',existing?.name||motor.name),make('small',motor.mac+position));
+    if(motor.issue)info.append(make('small',motor.issue));
     label.append(box,info);
     if(existing)label.append(make('span',current?'Aktuell':'Angelegt','badge ready'));
     row.append(label);
@@ -204,7 +205,7 @@ function motionEditor(root,source){
       if(ticket){key.value='';key.placeholder='Abfrage erfolgreich'}
       for(const d of data.devices)show(d,!!ticket);
       notice.textContent=!rows.length?'Keine unterstützten Motoren gefunden.':
-        !ticket?'Kein Motor hat eine Position gemeldet. Secretcode und Erreichbarkeit prüfen.':
+        !ticket?'Keine bestätigte Position. Details stehen beim jeweiligen Motor.':
         rows.length+(rows.length===1?' Motor gefunden.':' Motoren gefunden.')+
           (source?' Motor auswählen.':' Gewünschte Geräte auswählen und benennen.');
     }catch(e){if(id===seq)notice.textContent=e.name==='AbortError'?'Zeitüberschreitung beim Gateway.':e.message}

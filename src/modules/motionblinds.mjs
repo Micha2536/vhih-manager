@@ -8,11 +8,20 @@ export async function scanMotion(args){
   catch(e){return {error:e instanceof MotionError?e.message:'Antwort des Gateways konnte nicht verarbeitet werden.'}}
   finally{close()}
 }
-function access(list,key){
-  if(typeof list?.token!=='string'||Buffer.byteLength(list.token)!==16)throw Error('Gateway-Token fehlt');
-  const cipher=createCipheriv('aes-128-ecb',Buffer.from(key),null);
-  cipher.setAutoPadding(false);
-  return Buffer.concat([cipher.update(list.token),cipher.final()]).toString('hex').toUpperCase();
+// Same wire representation as the SHB Swift adapter and SHB Server.
+// The gateway supplies a UTF-8 token, even when it looks like hex.
+export function accessTokenFor(token,secret){
+  if(typeof secret!=='string'||!secret.trim())throw new MotionError('Secretcode fehlt.');
+  if(typeof token!=='string'||!token)throw new MotionError('Gateway-Token fehlt in GetDeviceListAck.');
+  const key=Buffer.alloc(16);
+  Buffer.from(secret,'utf8').copy(key,0,0,16);
+  const cipher=createCipheriv('aes-128-ecb',key,null);
+  return Buffer.concat([cipher.update(token,'utf8'),cipher.final()]).subarray(0,16).toString('hex').toUpperCase();
+}
+export function measuredPosition(data){
+  const raw=data?.currentPosition??data?.position;
+  const n=typeof raw==='string'&&raw.trim()?Number(raw):raw;
+  return Number.isFinite(n)&&n>=0&&n<=100?n:null;
 }
 // Compare normalized IDs but preserve the exact hex case used by the gateway.
 function motorAddress(list,mac){
@@ -21,7 +30,7 @@ function motorAddress(list,mac){
   return entry.mac.replace(/[:-]/g,'');
 }
 export async function discoverMotion({host,key},send=exchange){
-  if(typeof key!=='string'||Buffer.byteLength(key)!==16)throw Error('Secretcode prüfen');
+  if(typeof key!=='string'||!key.trim())throw Error('Secretcode prüfen');
   const list=await send(host,{msgType:'GetDeviceList'});
   if(!Array.isArray(list?.data))throw Error('Geräteliste fehlt');
   const motors=new Map();
@@ -34,22 +43,28 @@ export async function discoverMotion({host,key},send=exchange){
   const devices=[...motors.values()];
   if(!devices.length)return {devices,verified:false};
   // GetDeviceList alone does not authenticate. Check by reading, never moving a motor.
-  const accessToken=access(list,key);
+  const accessToken=accessTokenFor(list.token,key);
   let verified=false;
-  for(let i=0;i<Math.min(devices.length,6)&&!verified;i+=3){
-    await Promise.allSettled(devices.slice(i,i+3).map(async motor=>{
+  // Serialize reads like SHB. Bound the total time to the panel's IPC timeout.
+  const deadline=Date.now()+6700;
+  for(const motor of devices.slice(0,6)){
+    if(Date.now()>deadline)break;
+    try{
       const reply=await send(host,{msgType:'ReadDevice',deviceType:'10000000',mac:motorAddress(list,motor.mac),accessToken});
-      const pos=reply?.data?.currentPosition;
-      if(Number.isFinite(pos)&&pos>=0&&pos<=100){motor.position=pos;verified=true}
-    }));
+      const pos=measuredPosition(reply?.data);
+      if(pos===null)motor.issue='ReadDeviceAck ohne gültige Position.';
+      else{motor.position=pos;verified=true}
+    }catch(error){
+      motor.issue=error instanceof MotionError?error.message:'Statusabfrage fehlgeschlagen.';
+    }
   }
   return {devices,verified};
 }
 export async function motionRequest({host,mac},key,data,send=exchange){
-  if(typeof key!=='string'||Buffer.byteLength(key)!==16)throw Error('Bridge-Schlüssel fehlt');
+  if(typeof key!=='string'||!key.trim())throw Error('Bridge-Schlüssel fehlt');
   const list=await send(host,{msgType:'GetDeviceList'});
   if(!Array.isArray(list?.data))throw Error('Geräteliste fehlt');
-  const accessToken=access(list,key);
+  const accessToken=accessTokenFor(list.token,key);
   return send(host,{msgType:data?'WriteDevice':'ReadDevice',deviceType:'10000000',mac:motorAddress(list,mac),accessToken,data});
 }
 export function motionCommand(type,value){
@@ -61,8 +76,9 @@ export default {
     const s=ctx.device.source;
     return poll(ctx,15,async()=>{
       const {data}=await motionRequest(s,credentials('motion:'+s.host).key);
-      if(!Number.isFinite(data?.currentPosition)||data.currentPosition<0||data.currentPosition>100)throw Error('Position fehlt');
-      ctx.emit(15,data.currentPosition);
+      const position=measuredPosition(data);
+      if(position===null)throw Error('Position fehlt');
+      ctx.emit(15,position);
       if(Number.isFinite(data.batteryLevel))ctx.emit(195,data.batteryLevel/100);
       ctx.online(true);
     });
