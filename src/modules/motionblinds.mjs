@@ -1,47 +1,12 @@
-import dgram from 'node:dgram';
+import {transport,macOf,MotionError} from './motion-udp.mjs';
 import {createCipheriv} from 'node:crypto';
 import {credentials,describe,poll} from './sources.mjs';
 
-// One reply socket for all motors. Replies must match the sender and request.
-let socket,serial=0;
-const pending=new Map();
-function open(){
-  if(socket)return socket;
-  const udp=dgram.createSocket({type:'udp4',reuseAddr:true});
-  socket=udp;
-  udp.on('error',()=>{
-    for(const entry of pending.values())entry.finish(Error('MotionBlinds UDP'));
-    socket=null;
-    udp.close();
-  });
-  udp.on('message',(bytes,peer)=>{
-    let reply;
-    try{const raw=JSON.parse(bytes);reply=raw?.payload??raw}catch{return}
-    const request=pending.get(String(reply?.msgID));
-    if(!request||request.host!==peer.address||reply.msgType!==request.msgType+'Ack'||
-      (request.mac&&macOf(reply.mac)!==request.mac))return;
-    request.finish(reply.actionResult&&reply.actionResult!=='success'?Error('Bridge meldet Fehler'):null,reply);
-  });
-  udp.bind(32200,()=>{try{udp.addMembership('238.0.0.18')}catch{/* unicast */}});
-  return udp;
-}
-function exchange(host,request){
-  return new Promise((resolve,reject)=>{
-    const udp=open();
-    const msgID=String(serial=Math.max(Date.now(),serial+1));
-    const timer=setTimeout(()=>finish(Error('MotionBlinds Timeout')),3500);
-    function finish(err,reply){
-      clearTimeout(timer);
-      pending.delete(msgID);
-      if(err)reject(err);else resolve(reply);
-    }
-    pending.set(msgID,{...request,host,finish});
-    udp.send(JSON.stringify({...request,msgID}),32100,host,err=>{if(err)finish(err)});
-  });
-}
-const macOf=value=>String(value).replace(/[:-]/g,'').toUpperCase();
-export function closeMotionSocket(){
-  if(socket&&!pending.size){socket.close();socket=null}
+const {exchange,close}=transport();
+export async function scanMotion(args){
+  try{return await discoverMotion(args)}
+  catch(e){return {error:e instanceof MotionError?e.message:'Antwort des Gateways konnte nicht verarbeitet werden.'}}
+  finally{close()}
 }
 function access(list,key){
   if(typeof list?.token!=='string'||Buffer.byteLength(list.token)!==16)throw Error('Gateway-Token fehlt');

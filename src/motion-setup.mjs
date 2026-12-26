@@ -32,7 +32,8 @@ export function motionSetup(settings=gatewaySettings()){
     if(key===''||key==null)key=saved;
     if(typeof key!=='string'||Buffer.byteLength(key)!==16)throw Error('Secretcode mit 16 Byte eingeben.');
     const result=await probe({host,key});
-    if(!result)throw Error('Keine Antwort. Gateway-IP und UDP-Ports 32100 und 32200 prüfen.');
+    if(!result)throw Error('Keine Antwort vom Bridge-Dienst. Dienststatus prüfen.');
+    if(result.error)throw Error(result.error);
     if(!result.verified)return {devices:result.devices};
     const token=randomUUID();
     const timer=setTimeout(()=>scans.delete(token),600000);

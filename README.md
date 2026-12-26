@@ -1,8 +1,8 @@
-# vHiH Manager · Alpha 6
+# vHiH Manager · Alpha 6.1
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
-**Neu in Alpha 6** · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-5)
+**Neu in Alpha 6.1** · [UDP-Diagnose](#udp-diagnose) · [MotionBlinds-Gateway abfragen](#antriebe) · [Modbus und MQTT-Eingang](#modbus-tcp-und-mqtt-eingang) · [MotionBlinds und VELUX](#antriebe) · [homee-Tool](#neues-homee-tool) · [Update](#update-von-alpha-1-bis-6)
 
 ![Modulübersicht mit Testlicht](docs/manager.png)
 
@@ -17,14 +17,14 @@ Bei einer Neuinstallation den folgenden Installationsblock mit **`bash install.s
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 5
+## Update von Alpha 1 bis 6
 
 Das Archiv ins Home-Verzeichnis kopieren. Zuerst eine private Sicherung von `data/` und `.env` anlegen. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 cd ~/vhih-manager &&
 (umask 077 && tar -czf "$HOME/vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf ~/vhih-manager-alpha6.tar.gz --strip-components=1 &&
+tar -xzf ~/vhih-manager-alpha6.1.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -37,7 +37,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Kopiere das Archiv in 
 ```bash
 cd ~ &&
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha6.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha6.1.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -105,6 +105,19 @@ Der Manager speichert den Code erst bei der Übernahme unter `motion:IP` in `dat
 ![Geräteauswahl am simulierten MotionBlinds-Gateway](docs/motionblinds.png)
 
 Unterstützt wird der Motortyp `10000000`. Die Bridge muss vom Container über UDP 32100 erreichbar sein. Antworten werden auf UDP 32200 empfangen. Der Manager fragt Position und verfügbare Akkuspannung alle 15 Sekunden ab. Stelle sicher, dass kein zweiter Dienst die Antworten auf diesem Port belegt.
+
+#### UDP-Diagnose
+
+Der Manager sendet an UDP 32100 des Gateways. Ab Alpha 6.1 reserviert er den lokalen Antwortport 32200 exklusiv und hört zusätzlich auf Multicast 238.0.0.18 an Port 32101, sofern verfügbar. Leseantworten ohne Nachrichten-ID werden nur bei eindeutiger Zuordnung zum Gateway und zur Anfrage akzeptiert. Fahrbefehle brauchen weiterhin eine passende Bestätigung.
+
+Bei parallel laufendem SHB oder Node-RED auf dem Pi prüfen, welche Dienste denselben Netzwerkbereich verwenden.
+
+```bash
+sudo docker inspect -f '{{.Name}}  {{.HostConfig.NetworkMode}}' $(sudo docker ps -q)
+sudo ss -lunp | grep -E ':(32101|32200)([[:space:]]|$)'
+```
+
+Der zweite Befehl zeigt die Sockets im Netzwerkbereich des Hosts. Bei `host` teilen sich Container die Ports mit dem Pi. Der Manager mit eigener Macvlan-IP nutzt einen getrennten Netzwerkbereich. Im DHCP-Modus teilt sich der Manager diesen mit dem DHCP-Container. Ein belegter Port im Host allein beweist dann keinen Konflikt. Das Panel unterscheidet eine belegte 32200 von einer Zeitüberschreitung und einer abweichenden Nachrichten-ID.
 
 **VELUX ACTIVE** ist experimentell und benötigt Internet sowie eigene, gültige API-Zugangsdaten. Die Alpha übernimmt keine App-Schlüssel aus dem alten Archiv. Wer nur ein VELUX-Kontopasswort hat, kann dieses Modul damit noch nicht einrichten. Für ein Konto die Vorlage privat auf dem Pi ausfüllen.
 

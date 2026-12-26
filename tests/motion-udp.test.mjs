@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {EventEmitter,once} from 'node:events';
+import dgram from 'node:dgram';
+import {transport} from '../src/modules/motion-udp.mjs';
+
+const host='192.168.1.31';
+function fake(t){
+  const sockets={},sent=[];
+  const client=transport(()=>{
+    const socket=new EventEmitter();
+    socket.bind=(port,...args)=>{sockets[port]=socket;args.at(-1)()};
+    socket.addMembership=()=>{};
+    socket.close=()=>{};
+    socket.send=(data,port,address,done)=>{sent.push({data:JSON.parse(data),port,address});done()};
+    return socket;
+  },50);
+  t.after(client.close);
+  return {...client,sent,reply(port,payload,address=host){
+    sockets[port].emit('message',Buffer.from(JSON.stringify({payload})),{address});
+  }};
+}
+test('Antwort ohne ID auf dem Multicast-Port, nur vom richtigen Gateway',async t=>{
+  const {exchange,sent,reply}=fake(t);
+  const task=exchange(host,{msgType:'GetDeviceList'});
+  await Promise.resolve();
+  assert.equal(sent[0].port,32100);
+  reply(32101,{msgType:'GetDeviceListAck',data:[1]},'192.168.1.32');
+  reply(32101,{msgType:'GetDeviceListAck',data:[2]});
+  assert.deepEqual((await task).data,[2]);
+});
+test('Keine fremde ID und keine unbestätigten Fahrbefehle akzeptieren',async t=>{
+  const {exchange,reply}=fake(t);
+  const list=exchange(host,{msgType:'GetDeviceList'});
+  const write=exchange(host,{msgType:'WriteDevice',mac:'AABBCCDDEEFF'});
+  await Promise.resolve();
+  reply(32200,{msgType:'GetDeviceListAck',msgID:'other'});
+  reply(32200,{msgType:'WriteDeviceAck',mac:'AABBCCDDEEFF'});
+  await Promise.all([assert.rejects(list,/Nachrichten-ID/),assert.rejects(write,/Nachrichten-ID/)]);
+});
+test('Belegter UDP-Port wird erkannt und nach Freigabe wieder verwendet',async t=>{
+  const blocker=dgram.createSocket('udp4');
+  blocker.bind(0,'127.0.0.1');await once(blocker,'listening');
+  const port=blocker.address().port;
+  const gateway=dgram.createSocket('udp4');
+  gateway.bind(0,'127.0.0.1');await once(gateway,'listening');
+  t.after(()=>gateway.close());
+  gateway.on('message',(bytes,peer)=>{
+    const {msgID}=JSON.parse(bytes);
+    gateway.send(JSON.stringify({msgType:'GetDeviceListAck',msgID,data:[]}),peer.port,peer.address);
+  });
+  const client=transport(options=>{
+    const udp=dgram.createSocket(options);
+    const bind=udp.bind.bind(udp),send=udp.send.bind(udp);
+    udp.bind=(p,...args)=>bind(p===32200?port:0,'127.0.0.1',args.at(-1));
+    udp.addMembership=()=>{};
+    udp.send=(bytes,p,ip,done)=>send(bytes,gateway.address().port,ip,done);
+    return udp;
+  },700);
+  t.after(client.close);
+  try{await assert.rejects(client.exchange('127.0.0.1',{msgType:'GetDeviceList'}),/32200 ist bereits belegt/)}
+  finally{blocker.close();await once(blocker,'close')}
+  assert.deepEqual((await client.exchange('127.0.0.1',{msgType:'GetDeviceList'})).data,[]);
+});

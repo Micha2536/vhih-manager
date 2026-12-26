@@ -1,5 +1,5 @@
 import {motionSetup} from './motion-setup.mjs';
-import {closeMotionSocket,discoverMotion} from './modules/motionblinds.mjs';
+import {scanMotion} from './modules/motionblinds.mjs';
 import {search,inspect} from './modules/shelly/search.mjs';
 import {usesHih,usesMqtt,validSelection} from './outputs/routing.mjs';
 import {publicModules,changeDevice,runnable,paired} from './catalog.mjs';
@@ -120,7 +120,7 @@ async function api(req,res){
     try{
       const data=await motion.search(input||{},async args=>{
         if(child)return workerRequest('motion-search',args);
-        try{return await discoverMotion(args)}catch{return null}finally{closeMotionSocket()}
+        return scanMotion(args);
       });
       return json(data);
     }catch(e){return error(e.message)}
