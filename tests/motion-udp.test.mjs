@@ -168,3 +168,20 @@ test('Passende Fahrantwort per Multicast bleibt bestätigt, Ablehnung bleibt Feh
     else await assert.rejects(command,/lehnt/);
   }
 });
+
+test('Fahrbestätigung und späterer Report mit eigener ID sind getrennte Ereignisse',async t=>{
+  const {watch,exchange,reply,sent}=fake(t);
+  const mac='AABBCCDDEEFF0001',positions=[];
+  const stop=watch(host,mac,data=>positions.push(data.currentPosition));
+  for(const [port,msgType] of [[32200,'WriteDeviceAck'],[32101,'DeviceWriteAck'],[32101,'WriteDeviceAck']]){
+    const task=exchange(host,{msgType:'WriteDevice',mac,data:{targetPosition:16}});
+    await Promise.resolve();
+    const msgID=sent.at(-1).data.msgID;
+    reply(port,{msgType,mac,msgID,actionResult:'success',data:{currentPosition:80}});
+    assert.equal((await task).receivedPort,port);
+    assert.deepEqual(positions,[]);
+    reply(32101,{msgType:'Report',mac,msgID:'20261226150000000',data:{currentPosition:16}});
+    assert.deepEqual(positions.splice(0),[16]);
+  }
+  stop();
+});

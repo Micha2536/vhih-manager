@@ -37,8 +37,10 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
       reply=raw?.payload??raw;
     }catch{return}
     if(!reply?.msgType)return;
+    // Both spellings refer to the write acknowledgement only.
+    const ack=reply.msgType==='DeviceWriteAck'?'WriteDeviceAck':reply.msgType;
     const matches=[...pending.values()].filter(r=>r.host===peer.address&&
-      reply.msgType===r.msgType+'Ack'&&(!r.mac||macOf(reply.mac)===r.mac));
+      ack===r.msgType+'Ack'&&(!r.mac||macOf(reply.mac)===r.mac));
     const id=String(reply.msgID??'');
     // Never attribute another application's command acknowledgement to us.
     const request=matches.find(r=>r.id===id)||
@@ -46,7 +48,7 @@ export function transport(create=opts=>dgram.createSocket(opts),timeout=3500,nod
     const result=String(reply.actionResult??'').trim().toLowerCase();
     // A multicast status is a measurement, never a command acknowledgement.
     if(port===32101&&peer.port===32100&&validMotorId(macOf(reply.mac))&&
-      ['Report','ReadDeviceAck','WriteDeviceAck'].includes(reply.msgType)&&
+      ['Report','ReadDeviceAck'].includes(reply.msgType)&&
       (!reply.deviceType||String(reply.deviceType)==='10000000')&&
       (!result||result==='success')&&measuredPosition(reply.data)!==null){
       watchers.get(peer.address+'/'+macOf(reply.mac))?.(reply.data);
