@@ -3,7 +3,7 @@ import {atomic,dir,read} from '../storage.mjs';
 import {connect} from 'mqtt';
 import {credentials,describe} from './sources.mjs';
 
-export function decodeInput(bytes,p){
+function extract(bytes,p){
   if(bytes.length>65536)throw Error('Nachricht zu groß');
   let value=bytes.toString().trim();
   if(p.path){
@@ -13,6 +13,22 @@ export function decodeInput(bytes,p){
       value=value[key];
     }
   }
+  return value;
+}
+
+function availabilityValue(bytes,rule){
+  try{
+    const raw=extract(bytes,rule);
+    if(raw==null||typeof raw==='object')return null;
+    const value=String(raw).trim().toLowerCase();
+    if(value===rule.online.toLowerCase())return true;
+    if(value===rule.offline.toLowerCase())return false;
+  }catch{}
+  return null;
+}
+
+export function decodeInput(bytes,p){
+  const value=extract(bytes,p);
   if([1,25].includes(p.type)){
     const v=String(value).toUpperCase();
     if(['TRUE','ON','1'].includes(v))return 1;
@@ -32,30 +48,38 @@ function connection({host,port},factory,reconnectPeriod){
   return factory({protocol:'mqtt',host,port,username,password,queueQoSZero:false,resubscribe:false,
     reconnectPeriod,connectTimeout:5000,clean:true});
 }
-const topics=points=>[...new Set(points.map(p=>p.topic))];
+function topics({points,availability}){
+  const names=new Set(points.map(p=>p.topic));
+  if(availability)names.add(availability.topic);
+  return [...names];
+}
 
 // Short-lived subscriber. Never publish or expose raw messages in the panel.
 export function previewInput(source,timeout=8000){
-  const {points}=source;
+  const {points,availability}=source;
   return new Promise((resolve,reject)=>{
     const client=connection(source,connect,0);
     const values=points.map(()=>null),errors=points.map(()=>'Keine Nachricht');
-    let done=false;
+    let done=false,received=false,available=availability?null:true;
     const finish=error=>{
       if(done)return;
       done=true;
       clearTimeout(timer);
       client.end(true);
       if(error)reject(Error(error));
-      else resolve({values,errors});
+      else resolve({values,errors,available,received});
     };
     const timer=setTimeout(()=>finish(client.connected?null:'Broker nicht erreichbar.'),timeout);
     client.on('error',()=>finish('Broker-IP, Port und Zugangsdaten prüfen.'));
     client.on('close',()=>finish('Verbindung zum Broker getrennt.'));
-    client.on('connect',()=>client.subscribe(topics(points),(err,list)=>{
+    client.on('connect',()=>client.subscribe(topics(source),(err,list)=>{
       if(err||list?.some(item=>item.qos===128))finish('Leserechte für die Statusthemen prüfen.');
     }));
     client.on('message',(topic,bytes)=>{
+      if(topic===availability?.topic){
+        received=true;
+        available=availabilityValue(bytes,availability);
+      }
       points.forEach((p,i)=>{
         if(p.topic!==topic)return;
         try{values[i]=decodeInput(bytes,p);errors[i]=null}
@@ -65,16 +89,16 @@ export function previewInput(source,timeout=8000){
             ['JSON-Pfad','Messbereich','Binärwert','Messwert'].includes(e.message)?e.message+' prüfen':'Nachricht ungültig';
         }
       });
-      if(!errors.includes('Keine Nachricht'))finish();
+      if((!availability||received)&&!errors.includes('Keine Nachricht'))finish();
     });
   });
 }
 
 // Keep confirmed feedback separate from commands. A reused ID must never
 // inherit the state of a different broker, topic or attribute.
-function switchMemory({id,source}){
-  const [p]=source.points;
-  const file=path.join(dir,'mqtt-switch-'+id+'.json');
+function switchMemory({id,source},p,folder=dir){
+  const suffix=p.instance?'-'+p.slot:'';
+  const file=path.join(folder,'mqtt-switch-'+id+suffix+'.json');
   const key=JSON.stringify([source.host,source.port,p.slot,p.topic,p.path||'',p.command]);
   let last;
   try{
@@ -96,63 +120,77 @@ function switchMemory({id,source}){
 }
 
 export function startInput(ctx,factory=connect){
-  const {points}=ctx.device.source;
-  const single=points.length===1&&points[0].type===1;
-  const memory=single?switchMemory(ctx.device):null;
-  const client=connection(ctx.device.source,factory,5000);
+  const {device}=ctx;
+  const {points,availability}=device.source;
+  const memories=new Map(points.filter(p=>p.type===1).map(p=>[p,switchMemory(device,p,ctx.mqttStateDir)]));
+  const client=connection(device.source,factory,5000);
   ctx.client=client;
-  const seen=new Set();
-  let saveIssue=null;
-  let timer,generation=0,subscribed=false,stopped=false;
+  const seen=new Set(),invalid=new Set(),unsaved=new Set();
+  let timer,generation=0,subscribed=false,stopped=false,ready=false,available;
+  function refresh(){
+    if(!subscribed||!client.connected||stopped)return;
+    if(available!==true){
+      ctx.online(false,available===false?'MQTT · Gerät meldet offline.':'MQTT · Warte auf gültige Erreichbarkeitsmeldung.');
+      return;
+    }
+    if(!ready)return;
+    const issue=unsaved.size?'MQTT · Schaltzustand konnte nicht gespeichert werden.':
+      invalid.size?'MQTT · Ungültige Werte für '+[...invalid].map(p=>p.name).join(', '):null;
+    ctx.online(true,issue);
+  }
+  function initialize(){
+    clearTimeout(timer);
+    // Missing sensor samples never block availability. Only switches have
+    // a defined fallback, and no command is sent to the device.
+    for(const [p,memory] of memories)if(!seen.has(p))ctx.emit(p.type,memory.value(),p.instance);
+    ready=true;
+    refresh();
+  }
   client.on('connect',()=>{
     const ticket=++generation;
     clearTimeout(timer);
-    seen.clear();
-    subscribed=false;
-    if(!single)ctx.issue?.('MQTT · Warte auf Statusthemen.');
-    client.subscribe(topics(points),(err,list)=>{
+    seen.clear();invalid.clear();
+    ready=subscribed=false;
+    available=availability?null:true;
+    client.subscribe(topics(device.source),(err,list)=>{
       if(stopped||ticket!==generation||!client.connected)return;
       if(err||!list?.length||list.some(item=>item.qos===128)){
         ctx.online(false,'MQTT · Leserechte für die Statusthemen prüfen.');
         return;
       }
       subscribed=true;
-      if(seen.size===points.length){ctx.online(true,saveIssue);return}
-      if(!single)return;
-      // Allow retained feedback to arrive before reporting the startup value.
-      timer=setTimeout(()=>{
-        if(stopped||ticket!==generation||!client.connected||seen.size)return;
-        const [p]=points;
-        if(ctx.emit(p.type,memory.value(),p.instance))ctx.online(true);
+      if(seen.size===points.length)initialize();
+      else timer=setTimeout(()=>{
+        if(!stopped&&ticket===generation&&client.connected)initialize();
       },300);
     });
   });
   for(const event of ['close','error'])client.on(event,()=>{
     generation++;
-    subscribed=false;
+    ready=subscribed=false;
     clearTimeout(timer);
     if(!stopped)ctx.online(false,'MQTT · Eingangsbroker oder Zugangsdaten prüfen.');
   });
   client.on('message',(topic,bytes)=>{
     if(stopped||!client.connected)return;
+    if(topic===availability?.topic){
+      available=availabilityValue(bytes,availability);
+      if(available!==true)refresh();
+    }
     for(const p of points){
       if(p.topic!==topic)continue;
-      clearTimeout(timer);
       try{
         const value=decodeInput(bytes,p);
-        if(ctx.emit(p.type,value,p.instance)){
-          seen.add(p.slot);
-          if(memory){
-            try{memory.confirm(value);saveIssue=null}
-            catch{saveIssue='MQTT · Schaltzustand konnte nicht gespeichert werden.'}
-          }
-        }else seen.delete(p.slot);
-      }catch{seen.delete(p.slot)}
+        if(!ctx.emit(p.type,value,p.instance))throw Error('Messbereich');
+        seen.add(p);invalid.delete(p);
+        if(memories.has(p)){
+          try{memories.get(p).confirm(value);unsaved.delete(p)}
+          catch{unsaved.add(p)}
+        }
+      }catch{invalid.add(p)}
     }
-    if(!subscribed)return;
-    const missing=points.filter(p=>!seen.has(p.slot));
-    const issue=missing.length?'MQTT · Warte auf gültige Werte für '+missing.map(p=>p.name).join(', '):null;
-    ctx.online(!missing.length,issue||saveIssue);
+    if(subscribed&&!ready&&seen.size===points.length)initialize();
+    else refresh();
   });
   return ()=>{stopped=true;clearTimeout(timer);client.end(true)};
 }

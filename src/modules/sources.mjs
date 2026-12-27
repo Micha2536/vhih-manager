@@ -70,6 +70,14 @@ export function normalize(module,input,previous){
       out.profile=s.profile;
     }
     if(!bus&&s.base)out.base=topic(s.base);
+    if(!bus&&s.availability!=null){
+      const a=s.availability;
+      const path=text(a.path??'',150,true);
+      check(!path||path.split('.').every(Boolean),'JSON-Pfad der Erreichbarkeit prüfen.');
+      const online=text(a.online??'online',80),offline=text(a.offline??'offline',80);
+      check(online.toLowerCase()!==offline.toLowerCase(),'Online- und Offline-Wert müssen verschieden sein.');
+      out.availability={topic:topic(a.topic),path,online,offline};
+    }
     if(bus){
       out.unit=integer(s.unit,0,255);
       out.interval=integer(s.interval,template?.minInterval||2,3600);
@@ -128,6 +136,7 @@ export function normalize(module,input,previous){
     check(bus||!out.points.some(p=>p.type===1)||out.points.some(p=>p.type===1&&p.instance===0),
       'Den ersten Schalter als Basis beibehalten.');
     const commands=out.points.filter(p=>p.command).map(p=>p.command);
+    check(!out.availability||!commands.includes(out.availability.topic),'Erreichbarkeit und Befehl benötigen getrennte Themen.');
     check(new Set(commands).size===commands.length&&!out.points.some(p=>commands.includes(p.topic)),'Schalt- und Statusthemen müssen getrennt sein.');
     out.last=last;out.instances=instances;
   }

@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.6
+# vHiH Manager · Alpha 7.7
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-75).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-76).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.5
+## Update von Alpha 1 bis 7.6
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.6.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.7.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.6.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.7.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.6.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.7.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -148,9 +148,21 @@ Die Geräte-ID und die IDs und Instanzen beibehaltener Attribute bleiben beim Be
 
 - Für die Nachricht `{"raum":{"temperatur":21.5}}` auf `haus/kueche/status` wählst du Temperatur, das genannte Statusthema und den JSON-Pfad `raum.temperatur`. Bei einem reinen Zahlenwert bleibt der Pfad leer.
 - Für einen Schalter gibst du zum Beispiel `haus/licht/status` und `haus/licht/set` an. Standardmäßig sendet der Manager `ON` oder `OFF` ohne Retain. Die Messsteckdosen-Vorlage verwendet JSON. Erst die Rückmeldung ändert den angezeigten Zustand. Als Status sind auch true/false und 1/0 möglich.
-- **Ein-Kanal-Schalter** mit einem einzigen Schaltattribut sind nach erfolgreichem Abonnement auch ohne erste Rückmeldung bedienbar. Nach 300 ms ohne Status meldet der Manager den letzten bestätigten Zustand aus `data/mqtt-switch-<ID>.json`, bei der ersten Einrichtung **Aus**. Eine echte Rückmeldung hat Vorrang. Beim Start geht kein Schaltbefehl an das Gerät. Angezeigte Erreichbarkeit bestätigt hier das Broker-Abonnement. Der physische Zustand kann bis zur ersten Rückmeldung abweichen.
-- Für alle anderen MQTT-Eingänge wartet der Manager auf einen gültigen Wert für jedes konfigurierte Attribut. Verwende regelmäßig gesendete oder gespeicherte Statusmeldungen. Ohne neue Nachrichten bleibt der letzte Wert bei bestehender Verbindung sichtbar.
+- Für jeden Schaltkanal gilt beim Verbindungsaufbau die aktuelle Rückmeldung. Fehlt sie nach 300 ms, verwendet der Manager den letzten bestätigten Zustand aus dem Datenordner oder beim ersten Start **Aus**. Beim Start geht kein Schaltbefehl an das Gerät. Unbekannte Sensormesswerte bleiben leer.
 - Vermeide Rückkopplungen auch zwischen verschiedenen Geräten. Wildcards und die Namensräume `vhih/` und `homeassistant/` sind für Eingänge gesperrt. Der Broker darf keine weiteren Befehle aus den Statusthemen erzeugen.
+
+#### Erreichbarkeit je MQTT-Gerät
+
+Wähle im Geräteeditor unter **Erreichbarkeit** eine der beiden Optionen. Bereits eingerichtete Geräte verwenden automatisch die erste.
+
+| Einstellung | Verhalten |
+| --- | --- |
+| Verbindung zum Eingangsbroker | Nach erfolgreichem Abonnement wird das Gerät erreichbar. Fehlende Messwerte ändern daran nichts. Ein Verbindungsabbruch meldet es offline. |
+| Eigenes MQTT-Thema | Zusätzlich muss eine Online-Meldung des Geräts vorliegen. Beim Wiederverbinden wartet der Manager erneut auf diese Meldung. Verwende möglichst ein vom Broker gespeichertes Thema (Retain). |
+
+Für ein Thema wie `haus/licht/availability` mit `online` und `offline` bleibt der JSON-Pfad leer. Bei einer Nachricht wie `{"device":{"online":true}}` trägst du als Pfad `device.online` und als Werte `true` und `false` ein. Die Großschreibung spielt keine Rolle. Fehlende oder unbekannte Erreichbarkeitsmeldungen gelten im zweiten Modus als offline. **Werte testen** zeigt die Erreichbarkeit getrennt von den Messwerten an.
+
+Die Broker-Verbindung allein bestätigt nur die Verbindung des Managers zum Broker. Für den tatsächlichen Gerätestatus nutze ein eigenes Verfügbarkeitsthema mit einer Offline-Meldung bei Verbindungsverlust.
 
 ### Zugangsdaten für den MQTT-Eingang
 

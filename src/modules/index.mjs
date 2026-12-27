@@ -14,7 +14,7 @@ const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
 const providers=[shelly,demo,modbus,mqtt,motion,velux];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
-export function combine(hue,config,send,monitor){
+export function combine(hue,config,send,monitor,{mqttStateDir}={}){
   const entries=[...(hue?.model.entries||[])];
   const controls=hue?.model.controls||new Map();
   const routes=new Map(), targets=new Map(), starters=[];
@@ -42,7 +42,7 @@ export function combine(hue,config,send,monitor){
       entries.push(row);
       const values={};
       let tail=Promise.resolve(),pending=0;
-      const ctx={device,busy:false,
+      const ctx={device,mqttStateDir,busy:false,
         issue(message){
           if(row.issue===message)return;
           row.issue=message;
@@ -85,7 +85,8 @@ export function combine(hue,config,send,monitor){
         if(!field.type||attrIds.has(aid))throw Error('Attributkonflikt '+aid);
         attrIds.add(aid);
         const instance=field.instance??node.attributes.filter(a=>a.type===field.type).length;
-        const v=provider.id==='modbus'?null:field.initial??0;
+        const unknown=provider.id==='modbus'||(provider.id==='mqtt'&&field.type!==1);
+        const v=unknown?null:field.initial??0;
         const a=new Attribute(aid,id,instance,field.min??0,field.max,v,v,v,field.unit||'',field.step??1,Number(field.writable),field.type,'');
         a.name=field.name;
         node.attributes.push(a);

@@ -306,6 +306,8 @@
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
         if(m.id==='demo_default')badge.dataset.virtual='1';
+        if(m.id==='mqtt')info.append(el('small',device.source.availability?
+          'Erreichbarkeit über '+device.source.availability.topic:'Erreichbarkeit über Broker'));
         if(['modbus','mqtt'].includes(m.id))info.append(el('small',(m.id==='modbus'?'Unit '+device.source.unit:'Port '+device.source.port)+' · Profil '+(device.source.profile??'automatisch')+' · '+device.source.points.length+' Attribute'));
         info.append(badge);
         const toggle=button(device.enabled?'Pausieren':'Aktivieren',async()=>{

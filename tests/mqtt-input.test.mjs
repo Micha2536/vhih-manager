@@ -69,6 +69,17 @@ test('MQTT-Vorschau liest retained JSON, meldet fehlende Pfade und sendet keine 
   const [topic,bytes]=await delivered;
   assert.equal(topic,source.points[0].command);
   assert.equal(bytes.toString(),'{"state":"OFF"}');
+  const check=await previewInput({...source,availability:{topic:source.base,path:'state',online:'on',offline:'off'}},2000);
+  assert.equal(check.available,true);
+  assert.equal(check.received,true);
   const missing=await previewInput({...settings('switch'),host,port},350);
   assert.deepEqual(missing.errors,['Keine Nachricht']);
+});
+
+test('Erreichbarkeit · eigene Themen und eindeutige Statuswerte',()=>{
+  const s=settings('switch'),availability={topic:'haus/licht/availability'};
+  assert.deepEqual(normalize('mqtt',{...s,availability},s).availability,
+    {...availability,path:'',online:'online',offline:'offline'});
+  for(const change of [{topic:'vhih/status'},{topic:'test/#'},{topic:s.points[0].command},{online:'Offline'},{path:'a..b'}])
+    assert.throws(()=>normalize('mqtt',{...s,availability:{...availability,...change}},s));
 });

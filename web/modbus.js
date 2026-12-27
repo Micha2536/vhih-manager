@@ -51,6 +51,31 @@ function mappingEditor(root,source,module,changed){
     const port=number(grid,'port','Port',source?.port??(mqtt?1883:502),1,65535,1);
     const base=mqtt?field(grid,'base','Basisthema',''):null;
     if(base){base.parentElement.className='wide';base.maxLength=240}
+    let availability;
+    if(mqtt){
+      const rule=source?.availability;
+      const mode=field(grid,'reachability','Erreichbarkeit',rule?'topic':'broker',{
+        broker:'Verbindung zum Eingangsbroker',topic:'Eigenes MQTT-Thema'
+      });
+      mode.parentElement.className='wide';
+      const topic=field(grid,'availabilityTopic','Verfügbarkeitsthema',rule?.topic||'');
+      topic.placeholder='haus/licht/availability';topic.maxLength=240;
+      const path=field(grid,'availabilityPath','JSON-Pfad (optional)',rule?.path||'');
+      path.placeholder='z. B. status.online';path.required=false;path.maxLength=150;
+      const online=field(grid,'availabilityOnline','Wert für erreichbar',rule?.online??'online');
+      const offline=field(grid,'availabilityOffline','Wert für offline',rule?.offline??'offline');
+      online.maxLength=offline.maxLength=80;
+      const help=create('small','','wide');
+      grid.append(help);
+      mode.onchange=()=>{
+        const broker=mode.value==='broker';
+        for(const input of [topic,path,online,offline])input.disabled=input.parentElement.hidden=broker;
+        help.textContent=broker?'Sobald das Abonnement steht, gilt das Gerät auch ohne Messwerte als erreichbar.':
+          'Das Gerät bleibt offline, bis der Online-Wert eintrifft. Für JSON wie {"status":{"online":true}} nutze status.online und die Werte true und false.';
+      };
+      mode.onchange();
+      availability=()=>mode.value==='topic'?{topic:topic.value.trim(),path:path.value.trim(),online:online.value.trim(),offline:offline.value.trim()}:null;
+    }
     const unit=mqtt?null:number(grid,'unit','Unit-ID',1,0,255,1);
     const interval=mqtt?null:number(grid,'interval','Abfrage (Sek.)',15,2,3600,1);
     const top=create('div','','busActions'),count=create('strong');
@@ -88,7 +113,7 @@ function mappingEditor(root,source,module,changed){
     const test=button('Werte testen',preview);
     const actions=create('div','','busActions');
     actions.append(more,test);
-    const note=create('small',mqtt?'Nur ausgewählte Themen werden gelesen. Der Test sendet keine Befehle. Wähle fehlende Werte ab, damit das Gerät erreichbar wird. Broker-Login bei Bedarf in data/modules.json hinterlegen.':'Nur lesen · Adressen ab 0 · Messwert = Rohwert × Faktor + Offset');
+    const note=create('small',mqtt?'Nur ausgewählte Themen werden gelesen. Der Test sendet keine Befehle. Broker-Login bei Bedarf in data/modules.json hinterlegen.':'Nur lesen · Adressen ab 0 · Messwert = Rohwert × Faktor + Offset');
     root.replaceChildren(grid,hint,top,search,list,empty,actions,message,note);
     for(const input of [unit,interval,profile].filter(Boolean))input.oninput=()=>{dirty=true};
     if(base)base.oninput=()=>{
@@ -224,7 +249,7 @@ function mappingEditor(root,source,module,changed){
     };
     load(source?.template||'');
     api.get=()=>({template:current,profile:profile.value===''?null:+profile.value,host:host.value.trim(),
-      port:+port.value,...(mqtt?{base:base.value.trim()}:{unit:+unit.value,interval:+interval.value}),points:selected().map(r=>r.read())});
+      port:+port.value,...(mqtt?{base:base.value.trim(),availability:availability()}:{unit:+unit.value,interval:+interval.value}),points:selected().map(r=>r.read())});
     api.prepare=({source:next},warnings)=>{
       if(!next.points.length||next.points.length>64){
         message.textContent='Bitte 1 bis 64 Attribute auswählen.';message.scrollIntoView({block:'center'});return false;
@@ -237,7 +262,7 @@ function mappingEditor(root,source,module,changed){
         }
         const lost=source.points.filter(old=>!next.points.some(p=>p.slot===old.slot));
         if(lost.length)warnings.push('Bisherige Attribut-IDs entfallen für '+lost.map(p=>p.name).join(', ')+'. Bitte Automationen prüfen.');
-        if(['profile','unit','host','port'].some(k=>(source[k]??null)!==next[k])||next.points.some(p=>{
+        if(JSON.stringify(source.availability??null)!==JSON.stringify(next.availability??null)||['profile','unit','host','port'].some(k=>(source[k]??null)!==next[k])||next.points.some(p=>{
           const old=source.points.find(o=>o.slot===p.slot);
           return old&&['bank','address','topic','path','command','on','off'].some(k=>old[k]!==p[k]);
         }))warnings.push(mqtt?'Die Geräte-ID bleibt gleich. Prüfe geänderte Themen und Schaltbefehle vor dem Speichern.':'Die Geräte-ID bleibt gleich. Bitte Profil und Zuordnung der Messwerte prüfen.');
@@ -264,7 +289,10 @@ function mappingEditor(root,source,module,changed){
             mqtt&&p.type===1?(v?'Ein':'Aus'):mqtt&&p.type===25?(v?'Bewegung':'Keine Bewegung'):
             v.toLocaleString('de-DE',{maximumFractionDigits:8})+' '+(p.unit||'');
         });
-        message.textContent=data.values.filter(v=>v!=null).length+' von '+data.values.length+' Werten gelesen. Ergebnisse stehen direkt am Attribut.';
+        const status=!mqtt?'':!payload.availability?'Broker verbunden. ':
+          data.available===true?'Gerät meldet online. ':data.available===false?'Gerät meldet offline. ':
+          data.received?'Erreichbarkeitswert oder JSON-Pfad prüfen. ':'Keine Erreichbarkeitsmeldung empfangen. ';
+        message.textContent=status+data.values.filter(v=>v!=null).length+' von '+data.values.length+' Werten gelesen. Ergebnisse stehen direkt am Attribut.';
       }catch(e){if(ticket===revision)message.textContent=e.message}
       finally{test.disabled=false}
     }

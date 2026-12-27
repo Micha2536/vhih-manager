@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -73,12 +76,14 @@ test('MQTT-Eingang mit lokalem Broker, Schaltbefehl und Rückmeldung',{timeout:6
   await peer.publishAsync('test/switch','OFF',{retain:true,qos:1});
   const cfg=add('mqtt',{...source,port});
   cfg.devices[0].source.host='127.0.0.1';
+  const mqttStateDir=fs.mkdtempSync(path.join(os.tmpdir(),'vhih-input-'));
+  t.after(()=>fs.rmSync(mqttStateDir,{recursive:true,force:true}));
   let ready,changed;
   const online=new Promise(r=>ready=r),ack=new Promise(r=>changed=r);
   const runtime=combine(null,cfg,data=>{
     if(data.node?.state===1)ready();
     if(data.attribute?.type===1&&data.attribute.current_value===1)changed();
-  },{record(){}});
+  },{record(){}},{mqttStateDir});
   [stop]=runtime.start();
   await online;
   const row=runtime.model.entries[0];
