@@ -20,3 +20,10 @@ lan.mac
 /modules.json
 /velux.json
 /velux-client.json
+
+# Private Gateway-Kopplung und lokale Sicherungen
+/velux-windows.json*
+/velux-client.json.*
+/vhih-*.tar.gz
+*.p12
+*.pfx
