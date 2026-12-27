@@ -252,7 +252,7 @@ function veluxEditor(root,source){
   search.type='button';search.id='veluxSearch';
   const notice=make('small');notice.setAttribute('role','status');
   const list=make('div',null,'motors');
-  root.append(grid,make('small','Nur über eine geschützte Verbindung anmelden. Für den gespeicherten Zugang beide Felder leer lassen. Bei erfolgreicher Suche wird der Zugang für alle VELUX-Geräte gespeichert. Das Passwort wird nicht gespeichert.'),search,notice,list);
+  root.append(grid,make('small','Melde dich über eine geschützte Verbindung mit deinem VELUX-Konto an. Der App-Zugang ist bereits eingerichtet. Für spätere Abfragen beide Felder leer lassen. Das Passwort wird nicht gespeichert.'),search,notice,list);
   const pairing=make('div');
   root.insertBefore(pairing,list);
   let rows=[],ticket,controller,pairBusy=false;

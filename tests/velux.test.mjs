@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {account} from '../src/modules/velux.mjs';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {defaultApp} from '../src/modules/velux-defaults.mjs';import {account,settings} from '../src/modules/velux.mjs';
 import {veluxSetup} from '../src/velux-setup.mjs';
 import {combine} from '../src/modules/index.mjs';
 import {routes} from '../src/outputs/routing.mjs';
@@ -75,4 +75,49 @@ test('VELUX-Auswahl ist atomar, hält IDs stabil und trennt HiH und MQTT',async(
   assert.deepEqual(entries.map(r=>[r.node.id,route(r.node.id)]),[[10006,'hih'],[10007,'hih'],[10008,'mqtt']]);
   assert.deepEqual(entries[0].node.attributes.map(a=>[a.id,a.type,a.maximum]),[[100061,15,100],[100062,135,4]]);
   assert.equal(discovery(entries[2],controls.get(10008),'test',true).config.components.cover.position_open,0);
+});
+
+function appFiles(t){
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'vhih-velux-'));
+  t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+  const write=(name,data)=>fs.writeFileSync(path.join(folder,name+'.json'),JSON.stringify(data),{mode:0o600});
+  return {load:fresh=>settings(fresh,folder),override:app=>write('velux-client',app),save:data=>write('velux',data)};
+}
+test('VELUX · Neuinstallation mit E-Mail, Neustart und Tokenwechsel ohne eigene App-Datei',async t=>{
+  const {load,save,override}=appFiles(t);
+  let saved;
+  const store=data=>{saved=data;save(data)};
+  const calls=[];
+  async function cloud(endpoint,{body}){
+    if(endpoint==='oauth2/token'){
+      for(const field of ['client_id','client_secret'])assert.ok(defaultApp[field]&&body.get(field)===defaultApp[field]);
+      calls.push(body.get('grant_type'));
+      if(calls.length===1)assert.equal(body.get('username'),login.email);
+      else assert.equal(body.get('refresh_token'),'refresh-1');
+      return {refresh_token:'refresh-'+calls.length,access_token:'test-access'};
+    }
+    if(endpoint==='api/homesdata')return {homes:[{id:'house',modules:[{id:'motor',type:'NXO'}]}]};
+    if(endpoint==='api/homestatus')return {modules:[{id:'motor',current_position:25}]};
+    assert.fail(endpoint);
+  }
+  const first=await account(load,store,cloud).discover(login);
+  assert.equal(first.devices[0].position,75);
+  assert.deepEqual(Object.keys(saved).sort(),['app','refresh_token']);
+  assert.ok(!JSON.stringify(first).includes(defaultApp.client_secret));
+  override({client_id:'custom',client_secret:'custom-secret'});
+  await account(load,store,cloud).discover();
+  assert.deepEqual(calls,['password','refresh_token']);
+  assert.equal(saved.refresh_token,'refresh-2');
+  assert.equal(load(true).client_id,'custom');
+});
+test('VELUX · lokale App, bestehender Client und ungültige Konfiguration',t=>{
+  const {load,save,override}=appFiles(t);
+  override({client_id:'custom',client_secret:'sample',sign_key_id:'key'});
+  assert.equal(load(true).sign_key_id,'key');
+  save({client_id:'existing',client_secret:'previous',refresh_token:'saved'});
+  assert.equal(load().client_id,'existing');
+  assert.equal(load(true).client_id,'custom');
+  override({client_id:'incomplete'});
+  assert.throws(()=>load(true),/velux-client.json/);
+  assert.equal(load().refresh_token,'saved');
 });

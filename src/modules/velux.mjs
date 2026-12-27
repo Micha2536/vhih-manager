@@ -1,4 +1,5 @@
 import path from 'node:path';
+import {defaultApp} from './velux-defaults.mjs';
 import {dir,read,atomic} from '../storage.mjs';
 import {describe,poll} from './sources.mjs';
 
@@ -10,14 +11,38 @@ function checked(result){
   return result;
 }
 const isWindow=m=>String(m?.velux_type||m?.states?.velux_type||'').toLowerCase()==='window';
-function settings(){
-  let stored={};
-  try{stored=read(file)}catch(e){if(e.code!=='ENOENT')throw new VeluxError('data/velux.json prüfen.')}
-  if(stored.client_id&&stored.client_secret)return stored;
+function loadOptional(folder,name){
   try{
-    const app=read(path.join(dir,'velux-client.json'));
-    return {...stored,client_id:app.client_id,client_secret:app.client_secret,sign_key_id:app.sign_key_id||app.client_secret};
-  }catch{throw new VeluxError('VELUX App-Zugang fehlt. data/velux-client.json prüfen.')}
+    const value=read(path.join(folder,name));
+    if(value&&typeof value==='object'&&!Array.isArray(value))return value;
+  }catch(e){if(e.code==='ENOENT')return null}
+  throw new VeluxError('data/'+name+' prüfen.');
+}
+function validateApp(app,name){
+  const valid=v=>typeof v==='string'&&v.trim().length>0;
+  if(!valid(app.client_id)||!valid(app.client_secret)||('sign_key_id' in app&&!valid(app.sign_key_id)))
+    throw new VeluxError('VELUX App-Zugang in data/'+name+' prüfen.');
+  return app;
+}
+export function settings(fresh=false,folder=dir){
+  const stored=loadOptional(folder,'velux.json')||{};
+  // Renew only with the client that issued this token. A new login may
+  // explicitly switch to the app configured by the operator.
+  if(fresh){
+    const override=loadOptional(folder,'velux-client.json');
+    if(override)return validateApp(override,'velux-client.json');
+  }
+  if('client_id' in stored||'client_secret' in stored)return validateApp(stored,'velux.json');
+  if(stored.app==='default')return {...defaultApp,...stored};
+  const custom=loadOptional(folder,'velux-client.json');
+  if(custom)return {...validateApp(custom,'velux-client.json'),...stored};
+  return {...defaultApp,...stored,app:'default'};
+}
+function sessionData(auth,refresh_token){
+  if(auth.app==='default'&&auth.client_id===defaultApp.client_id&&auth.client_secret===defaultApp.client_secret)
+    return {app:'default',refresh_token};
+  return {client_id:auth.client_id,client_secret:auth.client_secret,
+    sign_key_id:auth.sign_key_id||auth.client_secret,refresh_token};
 }
 async function request(endpoint,options){
   const res=await fetch('https://app.velux-active.com/'+endpoint,{method:'POST',...options,
@@ -52,7 +77,7 @@ export function account(load,save,call=request,keys=windowStore()){
     const auth=load();
     if(!auth.refresh_token)throw new VeluxError('Bitte zuerst mit E-Mail und Passwort anmelden.');
     const next=await login(auth,{grant_type:'refresh_token',refresh_token:auth.refresh_token});
-    if(next.refresh_token!==auth.refresh_token)save({...auth,refresh_token:next.refresh_token});
+    if(next.refresh_token!==auth.refresh_token)save(sessionData(auth,next.refresh_token));
     session=next;
     return session;
   }
@@ -77,7 +102,7 @@ export function account(load,save,call=request,keys=windowStore()){
     const fresh=!!(email||password);
     if(fresh&&(typeof email!=='string'||!email.trim()||typeof password!=='string'||!password))
       throw new VeluxError('E-Mail und Passwort zusammen eingeben.');
-    const auth=load();
+    const auth=fresh?load(true):null;
     const next=fresh?await login(auth,{grant_type:'password',username:email.trim(),password,user_prefix:'velux'}):await access();
     const result=await call('api/homesdata',{method:'GET',headers:{Authorization:'Bearer '+next.token}});
     const homes=result.body?.homes??result.homes;
@@ -108,7 +133,7 @@ export function account(load,save,call=request,keys=windowStore()){
       if(existing.some(s=>!devices.some(d=>d.home===s.home&&d.motor===s.motor)))
         throw new VeluxError('Das Konto enthält nicht alle eingerichteten Antriebe. Zugang bleibt unverändert.');
       if(refresh)await refresh.catch(()=>{});
-      save({client_id:auth.client_id,client_secret:auth.client_secret,sign_key_id:next.sign,refresh_token:next.refresh_token});
+      save(sessionData(auth,next.refresh_token));
       session=next;
     }
     return {devices,warnings};

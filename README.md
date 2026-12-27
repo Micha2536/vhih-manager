@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.3
+# vHiH Manager · Alpha 7.4
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-72).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-73).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -20,7 +20,24 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete nach. Starte ih
 
 1. Öffne die am Ende angezeigte **Panel-Adresse** im Browser. Der Standardport ist `8100`. Bei belegten HiH-Ports kann der Manager über Ethernet eine eigene IP erhalten.
 2. Zeige im Projektordner mit `cat data/access.json` die Zugangsdaten an. Melde dich im Panel als `admin` mit dem Passwort aus dem Feld `admin` an. Für HiH verwendest du `homee` und das Passwort aus dem Feld `homee`. Halte beide Passwörter privat.
-3. Richte unter **Module** dein erstes Gerät ein und wähle unter **Anbindung** den Weg zu homee. Für [VELUX ACTIVE](#velux-active-einrichten) benötigst du zusätzlich die private App-Konfiguration.
+3. Richte unter **Module** dein erstes Gerät ein und wähle unter **Anbindung** den Weg zu homee. Für [VELUX ACTIVE](#velux-active-einrichten) genügen zur Gerätesuche die E-Mail-Adresse und das Passwort deines VELUX-Kontos.
+
+### Neuinstallation bei belegten Ports
+
+Läuft schon eine andere Bridge auf dem Pi, kannst du für den Manager eine eigene IP anfordern. Verbinde den Pi per Ethernet mit einem Netzwerk, das DHCP und mehrere MAC-Adressen am LAN-Port zulässt. Führe diesen Block **anstelle des Schnellstarts** aus. Er ist für die erste Manager-Installation auf dem Pi gedacht.
+
+```bash
+sudo apt update &&
+sudo apt install -y git &&
+git clone https://github.com/Micha2536/vhih-manager.git &&
+cd vhih-manager &&
+bash install.sh --macvlan auto &&
+cat data/access.json
+```
+
+Der Manager hat eine eigene MAC-Adresse. Reserviere die angezeigte IP im Router. Öffne von einem anderen Gerät im LAN `http://<Manager-IP>:8100/`. Gib auch in homee die neue IP ein. Das bestehende System behält seine Adresse und Ports. Die Passwörter aus `data/access.json` sind privat.
+
+Der normale Schnellstart erkennt belegte HiH-Ports (TCP 7681 oder UDP 15263) automatisch. Wenn nur der Panel-Port 8100 belegt ist, kannst du beim ersten Start alternativ mit `PANEL_PORT=8101 bash install.sh` einen freien Panel-Port auf der Pi-IP wählen. Bei Updates bleibt die Netzwerkwahl in `.env` gespeichert.
 
 ### Update mit Git
 
@@ -45,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.2
+## Update von Alpha 1 bis 7.3
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.3.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.4.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.3.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.4.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -65,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.3.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.4.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -186,11 +203,13 @@ Der zweite Befehl zeigt die Sockets im Netzwerkbereich des Hosts. Bei `host` tei
 
 Die experimentelle Cloud-Anbindung unterstützt Rollläden und Dachfenster des Typs `NXO`. Die Suche löst keine Fahrt aus. Ein VELUX-Konto pro Manager wird unterstützt.
 
-1. Hinterlege die App-Konfiguration aus eigener autorisierter VELUX-Integration einmalig unter `data/velux-client.json` mit `client_id`, `client_secret` und optional `sign_key_id`. Eine bestehende `data/velux.json` mit App-Zugang und Refresh-Token funktioniert weiter. App-Schlüssel sind nicht im Archiv enthalten.
+1. Halte die E-Mail-Adresse und das Passwort deines VELUX-Kontos bereit. Die gemeinsamen App-Werte `client_id` und `client_secret` sind in [velux-defaults.mjs](src/modules/velux-defaults.mjs) enthalten. Sie stammen aus [ha-velux-active](https://github.com/Niek/ha-velux-active) und gehören zur inoffiziellen Community-Anbindung. VELUX kann diesen Zugang ändern oder abschalten.
 2. Öffne das Panel über eine geschützte Verbindung. Bei HTTP zum Beispiel auf deinem Rechner mit `ssh -L 18100:127.0.0.1:8100 BENUTZER@PI-IP` im Host-Modus einen Tunnel aufbauen und im Browser `http://127.0.0.1:18100/` aufrufen. Das normale HTTP-Panel verschlüsselt die Eingaben auf dem Weg zum Pi nicht.
-3. Unter **Module → VELUX ACTIVE → Antriebe anlegen** E-Mail und Passwort eingeben und **Geräte abrufen** wählen. Nach erfolgreicher Suche mit gefundenen Motoren speichert der Manager App-Zugang und Refresh-Token in `data/velux.json` mit Dateimodus 600. E-Mail und Passwort werden nicht in die Konfiguration geschrieben. Für spätere Abfragen beide Felder leer lassen.
+3. Unter **Module → VELUX ACTIVE → Antriebe anlegen** E-Mail und Passwort eingeben und **Geräte abrufen** wählen. Nach erfolgreicher Suche mit gefundenen Motoren speichert der Manager die Client-Zuordnung und den persönlichen Refresh-Token in `data/velux.json` mit Dateimodus 600. E-Mail und Passwort werden nicht in die Konfiguration geschrieben. Für spätere Abfragen beide Felder leer lassen.
 4. Haus, Motor und Position prüfen. Gewünschte Rollläden markieren, Namen anpassen und den Übertragungsweg wählen. Pro Auswahl ist ein Übertragungsweg möglich. Für verschiedene Wege die Auswahl in getrennten Schritten übernehmen. Bereits angelegte Motoren sind gesperrt. Die letzte Abfrage bleibt zehn Minuten gültig.
 5. Die Position wird regulär alle 60 Sekunden gelesen. Nach einem Befehl folgt eine zusätzliche Abfrage nach acht Sekunden. Die Suche und die Steuerung wurden mit einer simulierten Cloud getestet.
+
+**Eigene App-Daten (optional)** — Eine bestehende `data/velux.json` funktioniert weiter. Für eine neue Anmeldung hat `data/velux-client.json` mit `client_id`, `client_secret` und optional `sign_key_id` Vorrang. Ein gespeicherter Refresh-Token bleibt an seinen bisherigen Client gebunden. Bei fehlerhafter eigener Datei erscheint eine Fehlermeldung. Halte den gesamten Ordner `data/` und seine Sicherungen privat.
 
 #### Dachfenster mit dem Gateway koppeln (Beta)
 

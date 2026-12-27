@@ -13,3 +13,8 @@ The external homee-tool.de site is linked, not bundled.
 VELUX ACTIVE protocol reference for the independent Node.js implementation
 of gateway pairing and signed window commands (MIT-licensed project):
 https://github.com/Niek/ha-velux-active
+
+VELUX ACTIVE application defaults in src/modules/velux-defaults.mjs:
+https://raw.githubusercontent.com/Niek/ha-velux-active/5c91f6db0b5097104e4b436f27f4f3ae320d0309/custom_components/velux_active/api.py
+See LICENSE-ha-velux-active for the upstream MIT license.
+This community integration is not affiliated with or endorsed by VELUX.
