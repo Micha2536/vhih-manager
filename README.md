@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.8
+# vHiH Manager · Alpha 7.9
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-77).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-78).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.7
+## Update von Alpha 1 bis 7.8
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.8.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.9.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.8.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.9.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.8.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.9.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json

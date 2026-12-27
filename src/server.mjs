@@ -151,7 +151,7 @@ async function api(req,res){
     if(boschScanning)return error('Bosch-Abfrage läuft bereits.',409);
     boschScanning=true;
     try{return json(path.endsWith('/inspect')?await bosch.inspect(input):await bosch.search(input,config))}
-    catch(e){return error(e instanceof BoschError?e.message:'Bosch nicht erreichbar. IP, Ports 8443/8444 und Kopplung prüfen.',502)}
+    catch(e){return error(e instanceof BoschError?e.message:'Bosch · Lokaler Fehler. OpenSSL und Zugriffsrechte auf das Datenverzeichnis prüfen.',502)}
     finally{boschScanning=false}
   }
   if(path==='/api/velux/pair'){

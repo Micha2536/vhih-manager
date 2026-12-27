@@ -137,3 +137,23 @@ test('Bosch · lokale Kopplung mit Zertifikatsprüfung, mTLS, Speicherung und He
   assert.equal(calls.at(-1).body.setpointTemperature,'21.5');
   await assert.rejects(runtime.command(a.id,node.id,21.25));
 });
+
+test('Bosch · Zertifikat trotz abgelehntem TLS-Handshake ohne Client auslesen',async t=>{
+  const id=await api.identity();
+  const server=tls.createServer({...id,maxVersion:'TLSv1.2',requestCert:true,rejectUnauthorized:true});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server.close());
+  const port=server.address().port;
+  const client=tls.connect({host:'127.0.0.1',port,rejectUnauthorized:false});
+  await assert.rejects(once(client,'secureConnect'));
+  const {X509Certificate}=await import('node:crypto');
+  assert.equal(await api.observeCertificate('127.0.0.1',port),new X509Certificate(id.cert).fingerprint256);
+});
+
+test('Bosch · Netzwerkfehler getrennt je Port, keine ungekürzten Fehlermeldungen',async t=>{
+  t.mock.method(tls,'connect',({port})=>{
+    throw Object.assign(Error('intern'),{code:port===8443?'ECONNREFUSED':'EHOSTUNREACH'});
+  });
+  await assert.rejects(api.inspect(host),e=>/8443.*ECONNREFUSED.*8444.*EHOSTUNREACH/.test(e.message)&&!e.message.includes('intern'));
+});
