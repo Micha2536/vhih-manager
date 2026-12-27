@@ -3,6 +3,7 @@ FROM node:22-bookworm-slim AS runtime-arm
 FROM node:24-alpine AS runtime-amd64
 FROM runtime-amd64 AS runtime-arm64
 FROM runtime-${TARGETARCH} AS bridge
+RUN if command -v apk >/dev/null; then apk add --no-cache openssl; else apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*; fi
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force

@@ -1,0 +1,121 @@
+'use strict';
+function boschEditor(root,source,changed){
+  const make=(tag,label='',cls='')=>{
+    const el=document.createElement(tag);
+    el.textContent=label;el.className=cls;
+    return el;
+  };
+  if(source){
+    root.append(make('strong',source.room||'Bosch Smart Home'),
+      make('small',source.host+' · '+source.members.map(m=>m.name).join(' · ')),
+      make('small',source.points.map(p=>p.name).join(' · ')));
+    return {get:()=>source,writable:()=>source.points.some(p=>p.type===1&&p.writable)};
+  }
+  const submit=$('newDevice').querySelector('[type=submit]');
+  const address=make('label','IP-Adresse des Controllers'),host=make('input');
+  host.id='boschHost';host.inputMode='decimal';host.required=true;
+  const hosts=new Set(config.modules.find(m=>m.id==='bosch').devices.map(d=>d.source.host));
+  if(hosts.size===1)host.value=[...hosts][0];
+  address.append(host);
+  const pairing=make('div','','channelGroup'),pins=make('small'),trust=make('label','','motorChoice');
+  const consent=make('input'),password=make('input'),label=make('label','Bosch-Systempasswort');
+  consent.type='checkbox';trust.append(consent,make('span','Zertifikate geprüft und vertrauenswürdig'));
+  password.type='password';password.autocomplete='new-password';label.append(password);
+  pairing.append(make('strong','Controller bestätigen'),pins,trust,
+    make('small','Nur über HTTPS oder einen SSH-Tunnel koppeln. Am Controller II die Taste kurz drücken, beim ersten Modell bis zum Blinken halten. Das Passwort wird nicht gespeichert.'),label);
+  const search=make('button','Controller prüfen','motionSearch'),renew=make('button','Erneut koppeln'),
+    notice=make('small'),filter=make('input'),list=make('div','','motors');
+  notice.setAttribute('role','status');
+  search.type=renew.type='button';
+  filter.type='search';filter.placeholder='Gerät, Raum oder Dienst suchen';
+  filter.setAttribute('aria-label',filter.placeholder);
+  root.append(address,pairing,search,renew,notice,filter,list,
+    make('small','Nur zur privaten Nutzung. Je nach Übertragungsweg erhält homee oder der MQTT-Broker die ausgewählten Gerätedaten. Die Solltemperatur ist im Panel und über HiH steuerbar.'));
+  let challenge,token,controller,rows=[];
+  const selected=()=>rows.filter(r=>r.box.checked);
+  function refresh(){
+    submit.disabled=!selected().length;
+    submit.textContent=submit.disabled?'Geräte auswählen':selected().length+' übernehmen und Dienst starten';
+    changed();
+  }
+  function reset(){
+    controller?.abort();controller=null;
+    token=challenge=null;rows=[];list.replaceChildren();
+    trust.hidden=false;consent.checked=false;password.value=filter.value='';
+    pairing.hidden=renew.hidden=filter.hidden=true;
+    notice.textContent='';search.textContent='Controller prüfen';search.disabled=false;
+    submit.disabled=true;
+  }
+  reset();
+  host.oninput=()=>{reset();refresh()};
+  filter.oninput=()=>{
+    for(const {row} of rows)row.hidden=!row.textContent.toLowerCase().includes(filter.value.trim().toLowerCase());
+  };
+  function show(d){
+    const row=make('div','','channelGroup'),box=make('input'),name=make('input');
+    const line=make('label','','motorChoice'),info=make('span');
+    box.type='checkbox';box.disabled=d.known;
+    name.value=d.name;name.maxLength=60;name.placeholder='Gerätename';name.hidden=true;
+    name.setAttribute('aria-label','Anzeigename für '+d.name);
+    info.append(make('strong',d.name),make('small',[d.room,d.known?'Im Bestand':d.writable?'Steuerbar':'Nur Anzeige',
+      d.online?'':'Offline'].filter(Boolean).join(' · ')),make('small',d.fields.join(' · ')));
+    line.append(box,info);
+    const details=make('details');
+    details.append(make('summary','Geräte und Dienste'),make('small',d.members.join(' · ')),make('small',d.services.join(' · ')));
+    box.onchange=()=>{name.hidden=!box.checked;name.required=box.checked;refresh()};
+    row.append(line,details,name);list.append(row);
+    rows.push({row,box,name,d});
+  }
+  async function run(again){
+    if(!host.value.trim())return host.focus();
+    if(challenge&&(!consent.checked||!password.value)){
+      notice.textContent='Zertifikate bestätigen und Systempasswort eingeben.';return;
+    }
+    const request=new AbortController();
+    controller=request;
+    const post=async(path,data)=>{
+      const response=await fetch('/api/bosch/'+path,{method:'POST',redirect:'error',cache:'no-store',
+        headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},signal:request.signal,
+        body:JSON.stringify({host:host.value.trim(),...data})});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error||'Bosch-Abfrage fehlgeschlagen.');
+      return result;
+    };
+    search.disabled=true;renew.hidden=true;
+    notice.textContent='Verbindung wird geprüft …';
+    rows=[];list.replaceChildren();filter.value='';filter.hidden=true;refresh();
+    try{
+      if(!challenge){
+        const result=await post('inspect',{renew:again});
+        if(controller!==request)return;
+        if(!result.paired){
+          challenge=result.challenge;
+          pins.textContent=Object.entries(result.pins).map(([port,pin])=>'SHA-256 · '+port+'\n'+pin).join('\n');
+          pairing.hidden=false;search.textContent='Koppeln und Geräte abrufen';notice.textContent='';
+          return;
+        }
+      }
+      const job=post('search',{challenge,password:password.value});
+      password.value='';challenge=null;pairing.hidden=true;consent.checked=false;
+      search.textContent='Geräte abrufen';notice.textContent='Geräte werden abgerufen …';
+      const result=await job;
+      if(controller!==request)return;
+      token=result.token;
+      result.devices.forEach(show);
+      filter.hidden=rows.length<5;
+      notice.textContent=rows.length+' Einträge gefunden · Auswahl und Namen prüfen';
+      refresh();
+    }catch(e){
+      if(controller!==request)return;
+      notice.textContent=e.message;renew.hidden=false;search.textContent='Controller prüfen';
+    }finally{if(controller===request)search.disabled=false}
+  }
+  search.onclick=()=>run(false);renew.onclick=()=>run(true);
+  return {focus:()=>host.focus(),get:()=>undefined,dispose:reset,
+    writable:()=>selected().some(r=>r.d.switchable),
+    prepare(payload){
+      if(!token||!selected().length)return false;
+      payload.scan=token;payload.devices=selected().map(r=>({id:r.d.id,name:r.name.value.trim()}));
+      return true;
+    }};
+}

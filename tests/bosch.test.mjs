@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import tls from 'node:tls';
+import https from 'node:https';
+import {once} from 'node:events';
+
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vhih-bosch-'));
+process.env.DATA_DIR=dir;
+test.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+const api=await import('../src/modules/bosch-client.mjs');
+const {boschSetup}=await import('../src/bosch-setup.mjs');
+const {inventory,refresh,command}=await import('../src/modules/bosch.mjs');
+const {combine}=await import('../src/modules/index.mjs');
+const {changeDevice}=await import('../src/catalog.mjs');
+const {discovery,decode}=await import('../src/outputs/discovery.mjs');
+const host='192.168.1.25';
+function sample(){
+  return {
+    devices:['climate','left','right','switch','contact','unknown','empty'].map(id=>({id,name:id,roomId:'room'})),
+    rooms:[{id:'room',name:'Wohnzimmer'}],
+    services:[
+      ['climate','RoomClimateControl',{'@type':'climateControlState',setpointTemperature:'20.5',operationMode:'MANUAL'}],
+      ['climate','HumidityLevel',{humidity:40}],
+      ['left','TemperatureLevel',{temperature:20}],
+      ['left','ValveTappet',{position:20}],
+      ['right','ValveTappet',{position:70}],
+      ['switch','PowerSwitch',{'@type':'powerSwitchState',switchState:'ON'}],
+      ['contact','ShutterContact',{value:'OPEN'}],
+      ['unknown','NewSensor',{mode:'SAFE',token:'hidden',password:'hidden',deep:{}}]
+    ].map(([deviceId,id,state])=>({deviceId,id,state}))
+  };
+}
+
+test('Bosch · Raumregelung, getrennte Ventile, Fremdgeräte und Status ohne Dienste',()=>{
+  const data=sample();
+  const rows=inventory(host,data);
+  assert.equal(rows.length,5);
+  const {source,name}=rows[0];
+  assert.equal(name,'Raumklima Wohnzimmer');
+  const extra=inventory(host,data,new Map([['climate',1],['left',1]]));
+  assert.equal(extra.find(r=>r.source.id==='right').source.members.length,1);
+  assert.deepEqual(source.members.map(m=>m.id),['climate','left','right']);
+  assert.deepEqual(rows[3].source.points.map(p=>p.key),['mode']);
+  assert.equal(rows[4].source.points[0].name,'Gerätestatus');
+  const emitted=[];
+  const ctx={device:{source},emit:(...args)=>emitted.push(args),markStale:x=>ctx.stale=x,online:x=>ctx.ok=x};
+  data.services.reverse();
+  refresh(ctx,data);
+  assert.equal(ctx.ok,true);
+  assert.deepEqual(emitted.filter(([type])=>type===17),[[17,20,0],[17,70,1]]);
+  assert.ok(emitted.some(a=>a[4]==='Manuell'));
+  const attr={type:6,instance:0};
+  assert.deepEqual(command(source,attr,21.5,data),{resource:'devices/climate/services/RoomClimateControl/state',
+    body:{'@type':'climateControlState',setpointTemperature:'21.5'}});
+  for(const n of [4,31,20.25,NaN])assert.throws(()=>command(source,attr,n,data));
+  assert.throws(()=>command(source,{type:17,instance:1},10,data));
+  data.devices[0].roomId='other';
+  refresh(ctx,data);
+  assert.equal(ctx.ok,false);
+  assert.throws(()=>command(source,attr,18,data));
+});
+
+test('Bosch · Zuordnung nur aus Suchergebnis, kein Austauschen von IDs, MQTT-Schalter',async()=>{
+  const setup=boschSetup({snapshot:async()=>sample()});
+  const result=await setup.search({host},{});
+  const input={scan:result.token,devices:result.devices.map(d=>({...d,source:{host:'invalid'}})),route:'mqtt',write:true};
+  const config={output:{mode:'parallel'}};
+  const cfg=setup.prepare(config,input);
+  assert.equal(cfg.revision,1);
+  assert.deepEqual(cfg.output.write,[10001]);
+  assert.throws(()=>setup.prepare(cfg,input));
+  assert.throws(()=>setup.prepare(config,{...input,scan:'wrong'}));
+  const next=changeDevice(cfg,{action:'edit',module:'bosch',id:10000,name:'Heizung',source:{host:'invalid'}});
+  assert.equal(next.devices[0].source.host,host);
+  const model=c=>combine(null,c,()=>{},{record(){}}).model;
+  const {entries,controls}=model(cfg);
+  assert.deepEqual(entries[0].node.attributes,model(next).entries[0].node.attributes);
+  assert.equal(entries[0].node.attributes.find(a=>a.type===6).step_value,0.5);
+  assert.equal(discovery(entries[0],controls.get(10000),'uid',true).commands.length,0);
+  assert.equal(discovery(entries[1],controls.get(10001),'uid',true).commands.length,1);
+  assert.deepEqual(decode(Buffer.from('OFF'),controls.get(10001),'bosch'),{1:0});
+  assert.equal(command(cfg.devices[1].source,{type:1,instance:0},0,sample()).body.switchState,'OFF');
+});
+
+test('Bosch · lokale Kopplung mit Zertifikatsprüfung, mTLS, Speicherung und Heizbefehl',async t=>{
+  const serverId=await api.identity();
+  const ports={},calls=[];
+  for(const port of [8443,8444]){
+    const server=https.createServer({...serverId,requestCert:port===8444,rejectUnauthorized:false},async(req,res)=>{
+      let raw='';
+      for await(const part of req)raw+=part;
+      calls.push({url:req.url,headers:req.headers,body:raw&&JSON.parse(raw),peer:req.socket.getPeerCertificate()?.subject?.CN});
+      if(req.method==='GET')res.end(JSON.stringify(sample()[req.url.split('/').pop()]));
+      else {res.statusCode=204;res.end()}
+    });
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    t.after(()=>server.close());
+    ports[port]=server.address().port;
+  }
+  const real=tls.connect;
+  t.mock.method(tls,'connect',opts=>real({...opts,host:'127.0.0.1',port:ports[opts.port]}));
+  const setup=boschSetup();
+  await assert.rejects(setup.inspect({host:'example.org'}));
+  const {pins,challenge}=await setup.inspect({host});
+  await assert.rejects(api.request(host,{pins:{}},'clients',{},'secret'),/Zertifikat/);
+  assert.equal(calls.length,0);
+  await assert.rejects(setup.search({host,challenge:'wrong',password:'secret'},{}));
+  await assert.rejects(setup.search({host,challenge,password:'secret'},{}));
+  const fresh=await setup.inspect({host});
+  const result=await setup.search({host,challenge:fresh.challenge,password:'secret'},{});
+  assert.equal(result.devices.length,5);
+  assert.equal(calls[0].headers.systempassword,Buffer.from('secret').toString('base64'));
+  assert.equal(calls[0].body.primaryRole,'ROLE_RESTRICTED_CLIENT');
+  assert.ok(calls[0].body.certificate.includes('\r'));
+  assert.equal(calls[1].peer,calls[0].body.id);
+  assert.equal(calls[1].headers.systempassword,undefined);
+  assert.equal(fs.statSync(path.join(dir,'bosch-'+host+'.json')).mode&0o777,0o600);
+  assert.ok(!JSON.stringify(api.credentials(host)).includes('secret'));
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE KEY|secret|hidden/);
+  assert.deepEqual(await setup.inspect({host}),{paired:true});
+  await assert.rejects(api.request(host,{...api.credentials(host),pins:{...pins,8444:'other'}},'devices'),/Zertifikat/);
+  const cfg=setup.prepare({},{scan:result.token,devices:[result.devices[0]]});
+  const runtime=combine(null,cfg,()=>{},{record(){}});
+  const stops=runtime.start();
+  t.after(()=>stops.forEach(stop=>stop()));
+  const node=runtime.model.entries[0].node;
+  for(let i=0;i<100&&node.state===2;i++)await new Promise(r=>setTimeout(r,20));
+  assert.equal(node.state,1);
+  const a=node.attributes.find(a=>a.type===6);
+  assert.equal(a.current_value,20.5);
+  assert.equal(node.attributes.find(a=>a.type===45).data,'Manuell');
+  await runtime.command(a.id,node.id,'21.500000');
+  assert.equal(calls.at(-1).body.setpointTemperature,'21.5');
+  await assert.rejects(runtime.command(a.id,node.id,21.25));
+});

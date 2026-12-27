@@ -3,9 +3,9 @@
 const el=id=>document.getElementById(id);
 
 el('portCheck').href='http://'+location.hostname+':7681/vhih-check';
-const moduleKinds=['mqtt','modbus','velux','motionblinds','shelly','demo_default'];
-const names={modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
-const labels={7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
+const moduleKinds=['bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
+const names={bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
+const labels={6:'Solltemperatur',7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
 const directions={module:'Module',panel:'Panel → Hue',in:'Hue → homee',out:'homee → Hue',ack:'Hue bestätigt',hue:'Hue ohne Client',system:'System',error:'Fehler'};
 const states={paused:'Pausiert',present:'Im Bestand',missing:'Fehlt im Abruf',offline:'Unerreichbar'};
 const time=ts=>new Date(ts).toLocaleTimeString('de-DE',{hour12:false});
@@ -27,7 +27,7 @@ function value(a){
   if(a.type===25)return v?'Bewegung':'Keine Bewegung';
   if(a.type===23)return '#'+Number(v).toString(16).padStart(6,'0').toUpperCase();
   if(a.type===40)return v===1?'Gedrückt':'Losgelassen';
-  const unit=a.customUnit??(({15:'%',2:'%',5:'°C',8:'%',11:'Hue-Rohwert',42:'Mirek'})[a.type]||a.unit||'');
+  const unit=a.customUnit??(({15:'%',2:'%',5:'°C',6:'°C',8:'%',11:'Hue-Rohwert',42:'Mirek'})[a.type]||a.unit||'');
   return Number(v).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unit:'');
 }
 function elapsed(sec){
@@ -70,8 +70,8 @@ function status(s){
 }
 function deviceControls(card,d){
   const c=d.controls||{};
-  const types=[1,2,42,23,15].filter(t=>c[t]);
-  const switches=['shelly','mqtt'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
+  const types=[1,6,2,42,23,15].filter(t=>c[t]);
+  const switches=['shelly','mqtt','bosch'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
   const multi=switches.length>1;
   const signature=JSON.stringify([d.rid,d.name,d.window,switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
   if(card.signature!==signature){
@@ -124,7 +124,7 @@ function deviceControls(card,d){
       }
     }
     if(multi)toggle.textContent=switches.length+' Kanäle';
-    for(const key of multi?switches:types){
+    for(const key of multi?[...switches,...types.filter(t=>t!==1)]:types){
       const [type,instance=0]=String(key).split(':').map(Number);
       const input=field('input');
       input.setAttribute('aria-label',d.name+' · '+labels[type]);
@@ -148,7 +148,7 @@ function deviceControls(card,d){
         title.append(output);
         input.type=type===23?'color':'range';
         if(type!==23){
-          input.min=c[type].min;input.max=c[type].max;input.step=1;
+          input.min=c[type].min;input.max=c[type].max;input.step=type===6?0.5:1;
         }
         label.append(title,input);toolbar.append(label);
       }
@@ -173,7 +173,7 @@ function deviceControls(card,d){
     card.children[1].replaceChildren(toolbar);
     if(d.window&&c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. „Position halten“ kann verzögert reagieren. Für einen direkten Stopp den VELUX-Taster verwenden.'));
     else if(c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. Die Position aktualisiert sich beim nächsten Abruf.'));
-    else if(!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
+    else if(d.kind!=='bosch'&&!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
     card.children[1].hidden=!toolbar.children.length;
   }
   card.device=d;

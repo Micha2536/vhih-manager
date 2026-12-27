@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.7
+# vHiH Manager · Alpha 7.8
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-76).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-77).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.6
+## Update von Alpha 1 bis 7.7
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.7.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.8.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.7.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.8.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.7.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.8.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -103,6 +103,7 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete. Bei einem abge
 Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbeiten** öffnest du die Einstellungen eines Geräts. **← Alle Module** führt zurück zur Übersicht. Über **＋** auf der Kachel legst du direkt ein Gerät an. Bei Hue übernimmt die Bridge die Geräte automatisch. Im aufgeklappten Geräteeintrag kannst du einen eigenen Anzeigenamen vergeben. Der Name in der Hue-App bleibt erhalten.
 
 - **Philips Hue** · Auf `/hue` die lokale IP der physischen Hue Bridge speichern, die Link-Taste drücken und koppeln. Danach den Dienst starten oder neu starten. Die übernommenen Lampen, Räume, optionalen Zonen, unterstützten Taster und Sensoren erscheinen automatisch. Helligkeit, Farbe und Weißtemperatur stehen je nach Ausstattung zur Verfügung. Panel, Ereignisabruf mit Ruheprüfung, Live-Log und Diagnose stammen aus dem Hue-Projekt.
+- **Bosch Smart Home** · [Controller koppeln und Geräte auswählen](#bosch-smart-home).
 - **Shelly** · Schalter und Steckdosen ab Gen 2 mit lokaler RPC-Schnittstelle ohne Passwort. Pro Shelly wird ein Gerät mit einzeln schaltbaren Kanälen angelegt. Der Manager fragt den Zustand alle zehn Sekunden ab.
 - **Testlicht** · Virtueller Schalter und Dimmer ohne Hardware. Die Spalte „Manuell angelegte Geräte“ dient der Verwaltung. Schalten und Dimmen erfolgt unter „Geräte“.
 - **Modbus TCP und MQTT-Eingang** · Messwerte eines Geräts zusammenfassen. Über MQTT sind auch Schalter möglich.
@@ -110,6 +111,23 @@ Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbei
 - [homee-Tool öffnen ↗](http://homee-tool.de/)
 
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
+
+### Bosch Smart Home
+
+1. Öffne das Panel zur Kopplung über HTTPS oder einen SSH-Tunnel. Im Host-Modus kannst du auf deinem Rechner mit `ssh -L 18100:127.0.0.1:8100 BENUTZER@PI-IP` einen Tunnel aufbauen und im Browser `http://127.0.0.1:18100/` aufrufen. Normales HTTP im LAN überträgt das Systempasswort zum Pi unverschlüsselt.
+2. Wähle **Bosch Smart Home → ＋ Geräte anlegen**. Gib die lokale IPv4-Adresse des Controllers ein und klicke auf **Controller prüfen**. Prüfe die Fingerabdrücke für TCP 8443 und 8444 über eine vertrauenswürdige Quelle, z. B. eine bereits gekoppelte SHB-Installation.
+3. Bestätige die Zertifikate und gib dein Bosch-Systempasswort ein. Drücke die Taste am Controller II kurz, beim ersten Controller bis die LEDs blinken. Wähle **Koppeln und Geräte abrufen**. [Kopplung bei Bosch](https://github.com/BoschSmartHome/bosch-shc-api-docs/blob/master/postman/README.md)
+4. Wähle die gewünschten Geräte, passe ihre Namen an und lege den Übertragungsweg fest. Teste zunächst einen Raum über HiH. Ändere die Solltemperatur um 0,5 °C und kontrolliere die Rückmeldung in der Bosch-App. Stelle danach den vorherigen Wert wieder ein.
+
+![Geräteauswahl am Bosch-Controller mit Beispieldaten](docs/bosch.png)
+
+Die Suche listet alle von der lokalen Schnittstelle zurückgegebenen Geräte. Die Raumregelung fasst zugehörige Thermostate zusammen. Jedes Ventil erhält eine eigene Instanz. Die Zuordnung wird beim Import gespeichert. Später hinzugefügte Ventile sind separat auswählbar. Bei geänderter Raumzuordnung werden Befehle gesperrt.
+
+- **Panel und HiH** unterstützen die Solltemperatur der Raumregelung von 5 bis 30 °C in Schritten von 0,5 °C sowie Ein/Aus für unterstützte Schalter. Der Manager fragt alle 30 Sekunden und nach Befehlen erneut ab.
+- **MQTT Discovery** meldet Messwerte und Zustände. Nur Ein/Aus lässt sich für MQTT-Befehle freigeben. Die Anzeige hängt von den unterstützten Komponenten des Empfängers ab.
+- **Weitere Geräte** melden einfache Zustände, soweit verfügbar. Ohne auswertbare Dienste erscheint nur der Gerätestatus. Komplexe Daten, Ereignisfolgen und weitere Steuerbefehle sind noch nicht umgesetzt. Die Tests verwenden einen simulierten Controller.
+
+Die Kopplung speichert Zertifikat, privaten Schlüssel und Fingerabdrücke in `data/bosch-IP.json`. Das Systempasswort wird nicht gespeichert. Sichere das Datenverzeichnis vertraulich. Bei ausgewählter Weiterleitung erhält homee oder der MQTT-Broker die Gerätedaten außerhalb der Bosch-Umgebung. Die [Bosch-API und ihre Nutzungsbedingungen](https://github.com/BoschSmartHome/bosch-shc-api-docs#terms-and-conditions) sehen private, nicht kommerzielle Nutzung vor.
 
 ### Modbus TCP
 
@@ -288,6 +306,6 @@ Nur in einem zugriffsbeschränkten Heimnetz verwenden. Das Panel verwendet HTTP 
 
 ## Entwicklung
 
-Node.js 22 oder 24, `npm ci --ignore-scripts` und `npm test`. Aedes ist ausschließlich der lokale Testbroker. Im Docker-Image werden nur Laufzeitabhängigkeiten installiert. Für den lokalen Erststart ohne HiH `MANAGER_LOCAL=1 PANEL_BIND=127.0.0.1 npm start` verwenden. Alle Screenshots zeigen Testdaten.
+OpenSSL, Node.js 22 oder 24, `npm ci --ignore-scripts` und `npm test`. Aedes ist ausschließlich der lokale Testbroker. Im Docker-Image werden nur Laufzeitabhängigkeiten installiert. Für den lokalen Erststart ohne HiH `MANAGER_LOCAL=1 PANEL_BIND=127.0.0.1 npm start` verwenden. Alle Screenshots zeigen Testdaten.
 
 [Mobile Ansicht](docs/mobile.png)

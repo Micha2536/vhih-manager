@@ -4,6 +4,8 @@ import {readBus} from './modules/modbus.mjs';
 import {mqttTemplates} from './modules/mqtt-profiles.mjs';
 import {previewInput} from './modules/mqtt-input.mjs';
 let testingBus=false,testingMqtt=false;
+import {boschSetup} from './bosch-setup.mjs';
+import {BoschError} from './modules/bosch-client.mjs';
 import {veluxSetup} from './velux-setup.mjs';
 import {scanVelux,startPair,finishPair} from './modules/velux.mjs';
 import {motionSetup} from './motion-setup.mjs';
@@ -23,11 +25,13 @@ import {checkHomeePorts} from './ports.mjs';
 import {withdraw} from './outputs/mqtt.mjs';
 const {config,creds,identity}=init();
 const port=Number(process.env.PANEL_PORT||8100);
+const bosch=boschSetup();
+let boschScanning=false;
 const motion=motionSetup(),velux=veluxSetup();
 let searching,scanning=false,veluxScanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
-const files={'/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
+const files={'/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
   '/panel.css':'text/css','/monitor.css':'text/css','/bridge.svg':'image/svg+xml'};
 const basic='Basic '+Buffer.from('admin:'+creds.admin).toString('base64');
 
@@ -115,7 +119,7 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
   let raw='';
@@ -142,6 +146,13 @@ async function api(req,res){
     try{return json({values:await readBus(source)})}
     catch{return error('Keine Verbindung. Server-IP und Port prüfen.',502)}
     finally{testingBus=false}
+  }
+  if(path==='/api/bosch/inspect'||path==='/api/bosch/search'){
+    if(boschScanning)return error('Bosch-Abfrage läuft bereits.',409);
+    boschScanning=true;
+    try{return json(path.endsWith('/inspect')?await bosch.inspect(input):await bosch.search(input,config))}
+    catch(e){return error(e instanceof BoschError?e.message:'Bosch nicht erreichbar. IP, Ports 8443/8444 und Kopplung prüfen.',502)}
+    finally{boschScanning=false}
   }
   if(path==='/api/velux/pair'){
     veluxScanning=true;
@@ -173,8 +184,10 @@ async function api(req,res){
   if(path==='/api/control'){
     const {nodeId,rid,type,value,instance=0}=input||{};
     if(!Number.isInteger(instance)||instance<0||instance>999||
-      (instance&&!(type===1&&['shelly-'+nodeId,'mqtt-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
-    if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||![1,2,23,42,15,135].includes(type)||!Number.isInteger(value))
+      (instance&&!(type===1&&['shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
+    if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||!Number.isFinite(value)||
+      !(type===6?rid==='bosch-'+nodeId&&value>=5&&value<=30&&Number.isInteger(value*2):
+        [1,2,23,42,15,135].includes(type)&&Number.isInteger(value)))
       return error('Ungültiger Gerätebefehl');
     if([15,135].includes(type)&&!['motionblinds-'+nodeId,'velux-'+nodeId].includes(rid))return error('Ungültiger Antrieb');
     const result=await workerRequest('control',{nodeId,rid,type,value,instance});
@@ -222,6 +235,8 @@ async function api(req,res){
       try{
         if(input.module==='hue'&&input.action==='edit'){
           updated=renameHue(config,input,await workerRequest('devices'));
+        }else if(input.module==='bosch'&&input.action==='add'){
+          updated=bosch.prepare(config,input);
         }else if(input.module==='velux'&&input.action==='add'){
           updated=velux.prepare(config,input);
         }else if(input.module==='motionblinds'&&input.scan){

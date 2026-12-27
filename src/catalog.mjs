@@ -6,6 +6,7 @@ import {localIp} from './storage.mjs';
 export const catalog=[
   {id:'hue',name:'Philips Hue',description:'Lichter, Räume, Zonen und Sensoren automatisch von der Hue Bridge übernehmen.'},
   {id:'shelly',name:'Shelly',description:'Schalter und Steckdosen mit lokaler RPC-Schnittstelle ab Gen 2 verbinden.'},
+  {id:'bosch',name:'Bosch Smart Home',description:'Controller lokal koppeln und Geräte nach Raum auswählen. Heizung und Schalter steuern.'},
   ...sources,
   {id:'demo_default',name:'Testlicht',description:'Ein virtuelles Licht anlegen und ohne zusätzliche Hardware schalten und dimmen.'}
 ];
@@ -73,6 +74,13 @@ export function changeDevice(cfg,input){
       delete device.channel;
       delete device.fields;
       delete device.meters;
+    }
+    if(module==='bosch'){
+      const source=current?.source||input.source;
+      if(devices.some(d=>d!==device&&d.module==='bosch'&&d.source.host===source.host&&
+        d.source.members.some(m=>source.members.some(n=>n.id===m.id))))throw Error('Bosch-Gerät bereits im Bestand.');
+      device.source=source;
+      if(!source.points.some(p=>p.type===1&&p.writable))input={...input,write:false};
     }
     if(sources.some(m=>m.id===module)){
       const source=normalize(module,input.source,current?.source);

@@ -7,6 +7,11 @@ const sensors={
   267:['Leistung','power','W'],4:['Energie','energy','Wh']
 };
 function sensor(kind,a){
+  if(kind==='bosch'){
+    if(a.type===1&&a.editable)return;
+    return [a.name,({5:'temperature',6:'temperature',7:'humidity',3:'power',4:'energy'})[a.type],
+      a.unit==='text'?undefined:a.unit||undefined];
+  }
   if(kind!=='modbus'&&(kind!=='mqtt'||a.type===1))return sensors[a.type];
   const classes={W:'power',kW:'power',Wh:'energy',kWh:'energy',A:'current',V:'voltage',Hz:'frequency','°C':'temperature'};
   const cls=a.unit==='%'?({7:'humidity',8:'battery',273:'battery'})[a.type]:Object.hasOwn(classes,a.unit)?classes[a.unit]:undefined;
@@ -26,7 +31,7 @@ export function discovery(row,c,uid,writable){
   const commandTopic=c?.[1]&&writable?base+'/set':null;
   const config={device:{identifiers:[id],name:node.name,manufacturer:'vHiH Manager',model:kind},
     origin:{name:'vHiH Manager'},state_topic:base+'/state',components};
-  if(kind==='mqtt'){
+  if(kind==='mqtt'||kind==='bosch'){
     config.availability=[{topic:'vhih/'+uid+'/availability'},{topic:base+'/availability'}];
     config.availability_mode='all';
   }
@@ -53,9 +58,9 @@ export function discovery(row,c,uid,writable){
       const rgb=c[23].value;
       state.color_mode='rgb';state.color={r:rgb>>16,g:rgb>>8&255,b:rgb&255};
     }
-    if(kind==='shelly'||kind==='mqtt'){
+    if(kind==='shelly'||kind==='mqtt'||kind==='bosch'){
       delete components.licht;
-      const switches=node.attributes.filter(a=>a.type===1);
+      const switches=node.attributes.filter(a=>a.type===1&&(kind!=='bosch'||a.editable));
       for(const a of switches){
         const instance=a.instance;
         const key=instance?'a'+a.id:'state';
@@ -93,7 +98,7 @@ export function discovery(row,c,uid,writable){
     const key='a'+a.id;
     components[key]={name:a.name||label,unique_id:id+'_'+key,platform:a.type===25?'binary_sensor':'sensor',
       device_class,unit_of_measurement:unit,value_template:'{{ value_json.'+key+' }}'};
-    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=a.type===25?(a.current_value?'ON':'OFF'):
+    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=kind==='bosch'&&a.unit==='text'?a.data:a.type===25?(a.current_value?'ON':'OFF'):
       a.type===11?Number(Math.pow(10,(a.current_value-1)/10000).toFixed(2)):a.current_value;
   }
   return {configTopic,config,state,commandTopic,commands};
@@ -108,7 +113,7 @@ export function decode(payload,c,kind,position=false){
     if(!position&&operation>=0)return {135:operation};
     throw Error('Antriebsbefehl');
   }
-  const data=(kind==='shelly'||kind==='mqtt')?{state:text}:JSON.parse(text);
+  const data=(kind==='shelly'||kind==='mqtt'||kind==='bosch')?{state:text}:JSON.parse(text);
   if(!data||typeof data!=='object'||Array.isArray(data)||
     Object.keys(data).some(k=>!['state','brightness','color_temp','color','color_mode'].includes(k)))throw Error('Format');
   const values={};

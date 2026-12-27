@@ -167,3 +167,10 @@
 .busRow summary span{min-width:0}
 .busRow summary b{max-width:45%;text-align:right}
 .busRow summary b.invalid{color:#a44920}
+.bosch .tile{background:#ffedef;color:#b22737}
+#deviceEditor[data-module=bosch]{width:min(640px,95vw);max-height:92dvh}
+[data-module=bosch] #sourceFields{overflow-wrap:anywhere;min-width:0}
+[data-module=bosch] #sourceFields small{white-space:pre-line}
+[data-module=bosch] #sourceFields .motorChoice{margin:12px 0}
+[data-module=bosch] #sourceFields summary{font-size:13px;color:var(--purple);cursor:pointer}
+[data-module=bosch] #sourceFields input[type=search]{margin-top:12px}

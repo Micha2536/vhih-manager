@@ -110,7 +110,7 @@
     editor.dataset.module=module;
     route.parentElement.hidden=module==='hue';
     extra?.dispose?.();
-    const motor=module==='motionblinds'||module==='velux';
+    const motor=module==='bosch'||module==='motionblinds'||module==='velux';
     input('name').parentElement.hidden=motor&&!editing;
     input('name').disabled=motor&&!editing;
     const submit=form.querySelector('[type=submit]');
@@ -278,7 +278,7 @@
       svg.append(use);icon.append(svg);
       const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
-      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.name)+' anlegen',
+      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='bosch'?'Geräte':m.name)+' anlegen',
         ()=>hue?document.querySelector('button[data-view=settings]').click():add(m.id),hue?'primary':'');
       const heading=el('h2',m.name);
       if(m.id==='velux')heading.append(el('span','Fenster · Beta','windowBeta'));

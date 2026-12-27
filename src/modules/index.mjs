@@ -9,9 +9,11 @@ import demo from './demo_default/index.mjs';
 import modbus from './modbus.mjs';
 import mqtt from './mqtt-input.mjs';
 import motion from './motionblinds.mjs';
+import bosch from './bosch.mjs';
+import {BoschError} from './bosch-client.mjs';
 import velux from './velux.mjs';
 const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
-const providers=[shelly,demo,modbus,mqtt,motion,velux];
+const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
 export function combine(hue,config,send,monitor,{mqttStateDir}={}){
@@ -66,12 +68,13 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
           node.state_changed=Math.floor(Date.now()/1000);
           send({node},'module');
         },
-        emit(type,value,instance=0,target=value){
+        emit(type,value,instance=0,target=value,data){
           const a=node.attributes.find(x=>x.type===type&&x.instance===instance);
           if(!a||!Number.isFinite(value)||value<a.minimum||value>a.maximum)return false;
           const control=values[keyOf(type,instance)];
           if(control)control.value=value;
-          if(a.current_value===value&&a.target_value===target)return true;
+          if(a.current_value===value&&a.target_value===target&&(data===undefined||a.data===data))return true;
+          if(data!==undefined)a.data=data;
           a.last_value=a.current_value;
           a.target_value=target;
           a.current_value=value;
@@ -85,7 +88,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         if(!field.type||attrIds.has(aid))throw Error('Attributkonflikt '+aid);
         attrIds.add(aid);
         const instance=field.instance??node.attributes.filter(a=>a.type===field.type).length;
-        const unknown=provider.id==='modbus'||(provider.id==='mqtt'&&field.type!==1);
+        const unknown=provider.id==='bosch'||provider.id==='modbus'||(provider.id==='mqtt'&&field.type!==1);
         const v=unknown?null:field.initial??0;
         const a=new Attribute(aid,id,instance,field.min??0,field.max,v,v,v,field.unit||'',field.step??1,Number(field.writable),field.type,'');
         a.name=field.name;
@@ -93,12 +96,13 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         if(!a.editable)continue;
         const key=keyOf(a.type,instance);
         const commandMax=field.commandMax??a.maximum;
-        values[key]={min:0,max:commandMax,value:v};
-        if(device.module==='mqtt')values[key].name=field.name;
+        const thermostat=device.module==='bosch'&&a.type===6;
+        values[key]={min:thermostat?a.minimum:0,max:commandMax,value:v};
+        if(['mqtt','bosch'].includes(device.module))values[key].name=field.name;
         if(field.channel!==undefined)values[key].channel=field.channel;
         const execute=(value,sender)=>ctx.enqueue(async()=>{
           if(!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');
-          if(!Number.isInteger(value)||value<0||value>commandMax)throw Error('Ungültiger Wert');
+          if(!Number.isInteger(thermostat?value*2:value)||value<values[key].min||value>commandMax)throw Error('Ungültiger Wert');
           ctx.busy=true;
           try{
             await provider.handleCommand({...ctx,attribute:a,channel:field.channel,value});
@@ -134,7 +138,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       if(!route||route.id!==input.nodeId)return {status:409,error:'Gerät nicht verfügbar'};
       try{await route.execute(input.value,input.sender||'Panel');return {ok:true}}
       catch(err){
-        if(err instanceof VeluxError)return {status:409,error:err.message};
+        if(err instanceof BoschError||err instanceof VeluxError)return {status:409,error:err.message};
         if(err instanceof MotionError){
           const sent=err instanceof UnconfirmedMove;
           monitor.record(sent?'module':'error',(sent?'Fahrbefehl gesendet, Bestätigung fehlt · ':'MotionBlinds · ')+err.message,route.id);
