@@ -22,14 +22,15 @@ function boschEditor(root,source,changed){
   consent.type='checkbox';trust.append(consent,make('span','Zertifikate geprüft und vertrauenswürdig'));
   password.type='password';password.autocomplete='new-password';label.append(password);
   pairing.append(make('strong','Controller bestätigen'),pins,trust,
-    make('small','Nur über HTTPS oder einen SSH-Tunnel koppeln. Am Controller II die Taste kurz drücken, beim ersten Modell bis zum Blinken halten. Das Passwort wird nicht gespeichert.'),label);
+    make('small','Nur über HTTPS oder einen SSH-Tunnel koppeln. Das Passwort wird nicht gespeichert.'),label);
   const search=make('button','Controller prüfen','motionSearch'),renew=make('button','Erneut koppeln'),
     notice=make('small'),filter=make('input'),list=make('div','','motors');
   notice.setAttribute('role','status');
   search.type=renew.type='button';
   filter.type='search';filter.placeholder='Gerät, Raum oder Dienst suchen';
   filter.setAttribute('aria-label',filter.placeholder);
-  root.append(address,pairing,search,renew,notice,filter,list,
+  const hint=make('small','Vor der ersten Prüfung oder erneuten Kopplung die Taste am Controller II kurz drücken, beim ersten Modell bis zum Blinken halten. Bereits gekoppelte Controller benötigen keinen Tastendruck.');
+  root.append(address,hint,pairing,search,renew,notice,filter,list,
     make('small','Nur zur privaten Nutzung. Je nach Übertragungsweg erhält homee oder der MQTT-Broker die ausgewählten Gerätedaten. Die Solltemperatur ist im Panel und über HiH steuerbar.'));
   let challenge,token,controller,rows=[];
   const selected=()=>rows.filter(r=>r.box.checked);
@@ -66,10 +67,18 @@ function boschEditor(root,source,changed){
     row.append(line,details,name);list.append(row);
     rows.push({row,box,name,d});
   }
+  function confirmController(result){
+    challenge=result.challenge;
+    pins.textContent=Object.entries(result.pins).map(([port,pin])=>'SHA-256 · '+port+'\n'+pin).join('\n');
+    label.hidden=!!result.apiOnly;
+    pairing.hidden=false;
+    search.textContent=result.apiOnly?'Bestätigen und Geräte abrufen':'Koppeln und Geräte abrufen';
+    notice.textContent=result.apiOnly?'Registrierung erfolgreich. Der Gerätezugang verwendet ein weiteres Zertifikat. Bitte separat prüfen.':'';
+  }
   async function run(again){
     if(!host.value.trim())return host.focus();
-    if(challenge&&(!consent.checked||!password.value)){
-      notice.textContent='Zertifikate bestätigen und Systempasswort eingeben.';return;
+    if(challenge&&(!consent.checked||(!label.hidden&&!password.value))){
+      notice.textContent=label.hidden?'Zertifikat bestätigen.':'Zertifikate bestätigen und Systempasswort eingeben.';return;
     }
     const request=new AbortController();
     controller=request;
@@ -88,18 +97,14 @@ function boschEditor(root,source,changed){
       if(!challenge){
         const result=await post('inspect',{renew:again});
         if(controller!==request)return;
-        if(!result.paired){
-          challenge=result.challenge;
-          pins.textContent=Object.entries(result.pins).map(([port,pin])=>'SHA-256 · '+port+'\n'+pin).join('\n');
-          pairing.hidden=false;search.textContent='Koppeln und Geräte abrufen';notice.textContent='';
-          return;
-        }
+        if(!result.paired)return confirmController(result);
       }
       const job=post('search',{challenge,password:password.value});
       password.value='';challenge=null;pairing.hidden=true;consent.checked=false;
       search.textContent='Geräte abrufen';notice.textContent='Geräte werden abgerufen …';
       const result=await job;
       if(controller!==request)return;
+      if(result.apiOnly)return confirmController(result);
       token=result.token;
       result.devices.forEach(show);
       filter.hidden=rows.length<5;

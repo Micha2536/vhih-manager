@@ -106,6 +106,7 @@ test('Bosch · lokale Kopplung mit Zertifikatsprüfung, mTLS, Speicherung und He
   const setup=boschSetup();
   await assert.rejects(setup.inspect({host:'example.org'}));
   const {pins,challenge}=await setup.inspect({host});
+  assert.deepEqual(Object.keys(pins),['8443']);
   await assert.rejects(api.request(host,{pins:{}},'clients',{},'secret'),/Zertifikat/);
   assert.equal(calls.length,0);
   await assert.rejects(setup.search({host,challenge:'wrong',password:'secret'},{}));
@@ -114,6 +115,7 @@ test('Bosch · lokale Kopplung mit Zertifikatsprüfung, mTLS, Speicherung und He
   const result=await setup.search({host,challenge:fresh.challenge,password:'secret'},{});
   assert.equal(result.devices.length,5);
   assert.equal(calls[0].headers.systempassword,Buffer.from('secret').toString('base64'));
+  assert.equal(calls[0].peer,undefined);
   assert.equal(calls[0].body.primaryRole,'ROLE_RESTRICTED_CLIENT');
   assert.ok(calls[0].body.certificate.includes('\r'));
   assert.equal(calls[1].peer,calls[0].body.id);
@@ -155,5 +157,32 @@ test('Bosch · Netzwerkfehler getrennt je Port, keine ungekürzten Fehlermeldung
   t.mock.method(tls,'connect',({port})=>{
     throw Object.assign(Error('intern'),{code:port===8443?'ECONNREFUSED':'EHOSTUNREACH'});
   });
-  await assert.rejects(api.inspect(host),e=>/8443.*ECONNREFUSED.*8444.*EHOSTUNREACH/.test(e.message)&&!e.message.includes('intern'));
+  await assert.rejects(api.inspect(host,8443),e=>/8443.*ECONNREFUSED.*Kopplungsmodus/.test(e.message)&&!e.message.includes('intern'));
+  await assert.rejects(api.inspect(host,8444),/8444.*EHOSTUNREACH/);
+});
+
+test('Bosch · 8444 erst nach Registrierung, anderes Zertifikat separat bestätigen und nach Ausfall fortsetzen',async()=>{
+  let saved,reads=0,attempt=0;
+  const setup=boschSetup({
+    credentials:()=>saved,
+    inspect:async(_,port,client)=>{
+      if(port===8443)return 'first';
+      assert.equal(client.id,'new');
+      if(!attempt++)throw Error('offline');
+      return 'second';
+    },
+    pair:async(_,pins)=>{saved={id:'new',pins}},
+    approveApi:(_,id,pin)=>{assert.equal(id,saved.id);saved.pins[8444]=pin},
+    snapshot:async()=>{reads++;return sample()}
+  });
+  const first=await setup.inspect({host});
+  assert.equal(attempt,0);
+  await assert.rejects(setup.search({host,challenge:first.challenge,password:'test'},{}),/offline/);
+  const api=await setup.inspect({host});
+  assert.equal(api.apiOnly,true);
+  assert.deepEqual(api.pins,{8444:'second'});
+  assert.equal(reads,0);
+  await setup.search({host,challenge:api.challenge},{});
+  assert.equal(saved.pins[8444],'second');
+  assert.equal(reads,1);
 });

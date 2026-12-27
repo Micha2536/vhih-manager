@@ -28,7 +28,7 @@ export async function identity(){
 }
 
 // No HTTP headers may leave the socket until the approved certificate matches.
-function connect(host,port,client,done){
+function connect(host,port,client,done,observe=false){
   const socket=tls.connect({host,port,rejectUnauthorized:false,cert:client?.cert,key:client?.key});
   const closed=()=>fail(Object.assign(Error(),{code:'TLS_CLOSED'}));
   const fail=err=>{socket.off('close',closed);socket.destroy();done(err)};
@@ -39,7 +39,7 @@ function connect(host,port,client,done){
     socket.off('error',fail);
     socket.off('close',closed);
     const pin=socket.getPeerCertificate().fingerprint256;
-    if(!pin||client&&pin!==client.pins[port])return fail(new BoschError('Controller-Zertifikat geändert. IP und Zertifikat prüfen.'));
+    if(!pin||!observe&&pin!==client.pins[port])return fail(new BoschError('Controller-Zertifikat geändert. IP und Zertifikat prüfen.'));
     done(null,socket,pin);
   });
 }
@@ -57,7 +57,8 @@ function connectionError(port,err){
     ['ENOENT','OpenSSL fehlt im Container']
   ]);
   const code=/^[A-Z][A-Z_0-9]{1,70}$/.test(err.code)?err.code:'TLS';
-  return new BoschError('Bosch · TCP '+port+' · '+(hints.get(code)||'TLS-Verbindung fehlgeschlagen')+' ('+code+')');
+  return new BoschError('Bosch · TCP '+port+' · '+(hints.get(code)||'TLS-Verbindung fehlgeschlagen')+' ('+code+')'+
+    (port===8443?' · Kopplungsmodus vor der Prüfung aktivieren.':''));
 }
 
 // Some controllers send the server certificate before rejecting a handshake
@@ -74,14 +75,16 @@ export function observeCertificate(host,port){
     child.stdin?.end();
   });
 }
-async function probe(host,port){
+export async function inspect(host,port,client){
+  file(host);
+  if(![8443,8444].includes(port))throw new BoschError('Ungültiger Bosch-Port.');
   try{
     return await new Promise((resolve,reject)=>{
-      connect(host,port,null,(err,socket,pin)=>{
+      connect(host,port,client,(err,socket,pin)=>{
         if(err)return reject(err);
         socket.destroy();
         resolve(pin);
-      });
+      },true);
     });
   }catch(err){
     if(!['ECONNREFUSED','EHOSTUNREACH','ENETUNREACH','ETIMEDOUT','EACCES'].includes(err.code)){
@@ -91,15 +94,11 @@ async function probe(host,port){
     throw connectionError(port,err);
   }
 }
-export async function inspect(host){
-  file(host);
-  const ports=[8443,8444];
-  const results=await Promise.allSettled(ports.map(port=>probe(host,port)));
-  if(results.some(r=>r.status==='rejected')){
-    throw new BoschError(results.map((r,i)=>r.status==='rejected'?r.reason.message:
-      'TCP '+ports[i]+' · Zertifikat empfangen').join(' / '));
-  }
-  return Object.fromEntries(ports.map((port,i)=>[port,results[i].value]));
+export function approveApi(host,id,pin){
+  const client=credentials(host);
+  if(!client||client.id!==id||client.pins[8444])throw new BoschError('Kopplung geändert. Controller erneut prüfen.');
+  client.pins[8444]=pin;
+  atomic(file(host),JSON.stringify(client));
 }
 
 export function request(host,client,resource,body,password){
@@ -135,13 +134,13 @@ export async function pair(host,pins,password){
   const client={...await identity(),pins};
   const certificate=client.cert.replace(/[\r\n]/g,'').replace('BEGIN CERTIFICATE-----','BEGIN CERTIFICATE-----\r')
     .replace('-----END','\r-----END');
-  await request(host,client,'clients',{'@type':'client',id:client.id,name:client.id,
+  await request(host,{pins},'clients',{'@type':'client',id:client.id,name:client.id,
     primaryRole:'ROLE_RESTRICTED_CLIENT',certificate},password);
   atomic(file(host),JSON.stringify(client));
 }
 export async function snapshot(host){
   const client=credentials(host);
-  if(!client)throw new BoschError('Controller zuerst koppeln.');
+  if(!client?.pins[8444])throw new BoschError('Controller koppeln und Zertifikat für TCP 8444 bestätigen.');
   const get=resource=>request(host,client,resource);
   const [devices,services,rooms]=await Promise.all([get('devices'),get('services'),get('rooms').catch(()=>[])]);
   if(!Array.isArray(devices)||!Array.isArray(services))throw new BoschError('Bosch · TCP 8444 · Keine Geräte- oder Dienstliste erhalten.');

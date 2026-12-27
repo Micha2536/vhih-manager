@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.9
+# vHiH Manager · Alpha 7.10
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-78).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-79).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.8
+## Update von Alpha 1 bis 7.9
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.9.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.10.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.9.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.10.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.9.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.10.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -115,8 +115,8 @@ Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager
 ### Bosch Smart Home
 
 1. Öffne das Panel zur Kopplung über HTTPS oder einen SSH-Tunnel. Im Host-Modus kannst du auf deinem Rechner mit `ssh -L 18100:127.0.0.1:8100 BENUTZER@PI-IP` einen Tunnel aufbauen und im Browser `http://127.0.0.1:18100/` aufrufen. Normales HTTP im LAN überträgt das Systempasswort zum Pi unverschlüsselt.
-2. Wähle **Bosch Smart Home → ＋ Geräte anlegen**. Gib die lokale IPv4-Adresse des Controllers ein und klicke auf **Controller prüfen**. Prüfe die Fingerabdrücke für TCP 8443 und 8444 über eine vertrauenswürdige Quelle, z. B. eine bereits gekoppelte SHB-Installation.
-3. Bestätige die Zertifikate und gib dein Bosch-Systempasswort ein. Drücke die Taste am Controller II kurz, beim ersten Controller bis die LEDs blinken. Wähle **Koppeln und Geräte abrufen**. [Kopplung bei Bosch](https://github.com/BoschSmartHome/bosch-shc-api-docs/blob/master/postman/README.md)
+2. Wähle **Bosch Smart Home → ＋ Geräte anlegen**. Gib die lokale IPv4-Adresse ein. **Vor der ersten Prüfung** die Taste am Controller II kurz drücken, beim ersten Modell bis die LEDs blinken. Klicke dann auf **Controller prüfen**.
+3. Prüfe den Fingerabdruck für TCP 8443 anhand einer vertrauenswürdigen Quelle. Bestätige das Zertifikat, gib dein Bosch-Systempasswort ein und wähle **Koppeln und Geräte abrufen**. Bei einem abweichenden Zertifikat für TCP 8444 prüfe und bestätige auch dieses. Bei einem Ausfall auf 8444 einfach erneut prüfen. Die Registrierung bleibt gespeichert. [Kopplung bei Bosch](https://github.com/BoschSmartHome/bosch-shc-api-docs/blob/master/postman/README.md)
 4. Wähle die gewünschten Geräte, passe ihre Namen an und lege den Übertragungsweg fest. Teste zunächst einen Raum über HiH. Ändere die Solltemperatur um 0,5 °C und kontrolliere die Rückmeldung in der Bosch-App. Stelle danach den vorherigen Wert wieder ein.
 
 ![Geräteauswahl am Bosch-Controller mit Beispieldaten](docs/bosch.png)
