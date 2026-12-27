@@ -263,3 +263,63 @@ test('Bosch · passende Node-Profile je Gerät, erneute Prüfung beim Bearbeiten
   assert.deepEqual(nodes(old)[0].attributes,before.attributes);
   assert.equal(nodes(edit({hihSlots:[0,1,2],hihProfile:null}))[0].profile,3003);
 });
+
+test('Bosch · Profil 3006 sendet numerische Schreibflags und bestätigte Werte an beide Clients',async t=>{
+  const {default:HomeeAPI}=await import('../src/homeeAPI.mjs');
+  const {default:bosch}=await import('../src/modules/bosch.mjs');
+  const data=sample();
+  data.devices[1].deviceModel='RTH2_BAT';
+  data.services=data.services.filter(s=>s.id!=='ValveTappet');
+  const room={deviceId:'climate',id:'TemperatureLevel',state:{temperature:22.55}};
+  data.services.push(room);
+  data.services[0].state.setpointTemperature=23.5;
+  data.services[1].state.humidity=51.35;
+  const {source}=inventory(host,data)[0];
+  const device={module:'bosch',id:10016,name:'Raumklima',enabled:true,source,hihProfile:3006};
+  const app=Object.create(HomeeAPI.prototype);
+  const clients=[false,true].map(isHomeeTool=>({isHomeeTool,readyState:1,events:[],
+    send(json){this.events.push(JSON.parse(json))}}));
+  app.wss={clients};
+  let ctx;
+  t.mock.method(bosch,'start',c=>{ctx=c});
+  const runtime=combine(null,{devices:[device]},event=>app.send(event),{record(){}});
+  const {node,hihFields}=runtime.model.entries[0];
+  app.setNodes([node],new Map(),new Map([[node.id,hihFields]]));
+  runtime.start();
+  assert.deepEqual(node.attributes.map(a=>a.editable),[0,0,1,0,0]);
+  for(const client of clients){
+    const first=JSON.parse(JSON.stringify(app.nodesFor(client))).find(n=>n.id===10016);
+    assert.deepEqual(first.attributes.map(a=>a.last_value),[0,0,0,0]);
+    assert.deepEqual(first.attributes.map(a=>a.editable),[0,1,0,0]);
+  }
+  refresh(ctx,data);
+  const expected=[
+    [30016001,5,0,22.55,'%C2%B0C'],[30016003,6,1,23.5,'%C2%B0C'],
+    [30016004,7,0,51.35,'%25'],[30016005,45,0,0,'text']
+  ];
+  function check(attrs){
+    assert.deepEqual(attrs.map(a=>[a.id,a.type,a.editable,a.current_value,a.unit]),expected);
+    for(const a of attrs){
+      assert.equal(a.target_value,a.current_value);
+      assert.equal(a.last_value,0);
+    }
+    assert.equal(attrs[3].data,'Manuell');
+  }
+  for(const client of clients){
+    const inventory=JSON.parse(JSON.stringify(app.nodesFor(client))).find(n=>n.id===10016);
+    assert.equal(inventory.profile,3006);
+    check(inventory.attributes);
+    check(client.events.filter(e=>e.attribute).map(e=>e.attribute));
+    check(client.events.find(e=>e.node).node.attributes);
+  }
+  assert.equal(node.attributes[0].unit,'°C');
+  assert.equal(node.attributes[3].unit,'%');
+  room.state.temperature=22.75;
+  refresh(ctx,data);
+  for(const client of clients){
+    const change=client.events.at(-1).attribute;
+    assert.equal(change.last_value,22.55);
+    assert.equal(change.current_value,22.75);
+    assert.equal(change.editable,0);
+  }
+});

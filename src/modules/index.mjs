@@ -77,7 +77,8 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
           if(control)control.value=value;
           if(a.current_value===value&&a.target_value===target&&(data===undefined||a.data===data))return true;
           if(data!==undefined)a.data=data;
-          a.last_value=a.current_value;
+          // No previous sample exists on the first successful read.
+          a.last_value=a.current_value??0;
           a.target_value=target;
           a.current_value=value;
           a.last_changed=Math.floor(Date.now()/1000);
@@ -92,7 +93,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         const instance=field.instance??node.attributes.filter(a=>a.type===field.type).length;
         const unknown=provider.id==='bosch'||provider.id==='modbus'||(provider.id==='mqtt'&&field.type!==1);
         const v=unknown?null:field.initial??0;
-        const a=new Attribute(aid,id,instance,field.min??0,field.max,v,v,v,field.unit||'',field.step??1,Number(field.writable),field.type,'');
+        const a=new Attribute(aid,id,instance,field.min??0,field.max,v,v,v??0,field.unit||'',field.step??1,field.writable?1:0,field.type,'');
         a.name=field.name;
         node.attributes.push(a);
         if(!a.editable)continue;

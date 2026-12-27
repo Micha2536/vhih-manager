@@ -149,6 +149,12 @@ export default class HomeeAPI extends EventEmitter {
   // The text unit carries the display string in data. Keep numeric values
   // intact for the API, and never modify the shared panel/MQTT model.
   hihAttribute(a){
+    if(this.hihFields?.has(a.node_id)){
+      // Bosch units are stored as plain text in the local model. Encode once
+      // for both WebSocket clients, including single-attribute events.
+      const unit=a.unit==='°C'||a.unit==='%'?encodeURIComponent(a.unit):a.unit;
+      return {...a,unit,editable:a.editable===1?1:0,last_value:a.last_value??0};
+    }
     if(a.type!==195)return a;
     const type=this.motionTypes?.get(a.node_id);
     if(type===3)return {...a,type,name:'Accuspannung',unit:'V'};
@@ -159,7 +165,7 @@ export default class HomeeAPI extends EventEmitter {
   }
   hihNode(node){
     const fields=this.hihFields?.get(node.id);
-    if(fields)return {...node,attributes:node.attributes.filter(a=>fields.has(a.id))};
+    if(fields)return {...node,attributes:node.attributes.filter(a=>fields.has(a.id)).map(a=>this.hihAttribute(a))};
     return this.motionTypes?.has(node.id)
       ?{...node,attributes:node.attributes.map(a=>this.hihAttribute(a))}:node;
   }

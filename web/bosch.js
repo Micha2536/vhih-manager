@@ -33,6 +33,10 @@ window.boschEditor=function boschEditor(root,source,changed,editing){
     const count=make('strong'),list=make('div','','motors boschFields');
     const reset=make('button','Empfohlene Auswahl');
     reset.type='button';
+    const basic=make('button','Nur Thermostatwerte');
+    basic.type='button';
+    const basicSlots=defaults.filter(i=>[5,6,18].includes(boschType(source.points[i])));
+    basic.hidden=!basicSlots.some(i=>source.points[i].type===6);
     const slots=()=>boxes.flatMap((box,i)=>box.checked?[i]:[]);
     const update=(initial=false)=>{
       const selected=slots();
@@ -46,9 +50,11 @@ window.boschEditor=function boschEditor(root,source,changed,editing){
       label.append(box,info);list.append(label);
       return box;
     });
-    reset.onclick=()=>{boxes.forEach((b,i)=>b.checked=defaults.includes(i));update()};
+    const apply=indices=>{boxes.forEach((b,i)=>b.checked=indices.includes(i));update()};
+    reset.onclick=()=>apply(defaults);
+    basic.onclick=()=>apply(basicSlots);
     update(true);
-    root.append(profile.label,count,make('small','Nur markierte Werte werden über HiH veröffentlicht. Im Panel bleiben alle verfügbar. MQTT bleibt unverändert.'),list,reset);
+    root.append(profile.label,count,make('small','Nur markierte Werte werden über HiH veröffentlicht. Im Panel bleiben alle verfügbar. MQTT bleibt unverändert.'),list,reset,basic);
     return {get:()=>source,writable:()=>source.points.some(p=>p.type===1&&p.writable),
       prepare(payload,warnings){
         const selected=slots();

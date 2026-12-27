@@ -176,7 +176,7 @@
 [data-module=bosch] #sourceFields input[type=search]{margin-top:12px}
 .boschFields{margin-top:10px;padding:0 12px;border:1px solid var(--border);border-radius:12px}
 #sourceFields .boschFields .motorChoice{font-size:14px;font-weight:500}
-#sourceFields .boschFields + button{font-size:14px;color:var(--purple)}
+#sourceFields .boschFields ~ button{font-size:14px;color:var(--purple)}
 [data-module=bosch] #sourceFields>strong{display:block}
 .dev .boschMore summary{border-top:1px solid var(--border);min-height:44px;font-size:14px;color:var(--purple);font-weight:600}
 .dev .boschMore:not([open]) summary:after{transform:none}
