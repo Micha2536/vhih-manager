@@ -1,10 +1,14 @@
+import {templates,profiles,formats} from './modules/modbus-profiles.mjs';
+import {normalize,busTypes} from './modules/sources.mjs';
+import {readBus} from './modules/modbus.mjs';
+let testingBus=false;
 import {veluxSetup} from './velux-setup.mjs';
 import {scanVelux,startPair,finishPair} from './modules/velux.mjs';
 import {motionSetup} from './motion-setup.mjs';
 import {scanMotion} from './modules/motionblinds.mjs';
 import {search,inspect} from './modules/shelly/search.mjs';
 import {usesHih,usesMqtt,validSelection} from './outputs/routing.mjs';
-import {publicModules,changeDevice,runnable,paired} from './catalog.mjs';
+import {publicModules,renameHue,changeDevice,runnable,paired} from './catalog.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import {fork} from 'node:child_process';
@@ -21,7 +25,7 @@ const motion=motionSetup(),velux=veluxSetup();
 let searching,scanning=false,veluxScanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
-const files={'/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
+const files={'/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
   '/panel.css':'text/css','/monitor.css':'text/css','/bridge.svg':'image/svg+xml'};
 const basic='Basic '+Buffer.from('admin:'+creds.admin).toString('base64');
 
@@ -88,6 +92,7 @@ async function api(req,res){
   if(req.method==='GET' && path==='/api/config')return json(publicConfig());
   if(req.headers['x-hue-panel']!=='1'||(req.headers['sec-fetch-site']||'same-origin')!=='same-origin')
     return error('Anfrage abgelehnt',403);
+  if(req.method==='GET'&&path==='/api/modbus/profiles')return json({templates,profiles,formats,types:busTypes});
   if(req.method==='GET' && path==='/api/shelly/search'){
     searching??=search().finally(()=>{searching=null});
     try{return json({devices:await searching})}
@@ -107,7 +112,7 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
   let raw='';
@@ -116,6 +121,15 @@ async function api(req,res){
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if(path==='/api/modbus/test'){
+    if(testingBus)return error('Es läuft schon ein Registertest.',409);
+    let source;
+    try{source=normalize('modbus',input)}catch(e){return error(e.message)}
+    testingBus=true;
+    try{return json({values:await readBus(source)})}
+    catch{return error('Keine Verbindung. Server-IP und Port prüfen.',502)}
+    finally{testingBus=false}
+  }
   if(path==='/api/velux/pair'){
     veluxScanning=true;
     try{return json(await velux.pair(input,args=>child?workerRequest('velux-pair',args):startPair(args),finishPair))}
@@ -193,7 +207,9 @@ async function api(req,res){
       if(input?.revision!==(config.revision||0))return error('Liste wurde geändert. Bitte neu laden.',409);
       let updated,commit;
       try{
-        if(input.module==='velux'&&input.action==='add'){
+        if(input.module==='hue'&&input.action==='edit'){
+          updated=renameHue(config,input,await workerRequest('devices'));
+        }else if(input.module==='velux'&&input.action==='add'){
           updated=velux.prepare(config,input);
         }else if(input.module==='motionblinds'&&input.scan){
           ({updated,commit}=motion.prepare(config,input));

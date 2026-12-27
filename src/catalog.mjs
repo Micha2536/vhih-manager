@@ -100,3 +100,13 @@ export function changeDevice(cfg,input){
   }else throw Error('Unbekannte Aktion');
   return {...cfg,devices,revision:(cfg.revision||0)+1};
 }
+
+// Keep local display names separate from the Hue inventory and its ID checks.
+export function renameHue(config,input,snapshot){
+  const found=snapshot?.devices?.find(d=>d.id===input.id&&d.rid===input.rid&&d.rid&&
+    !catalog.some(m=>m.id===d.kind));
+  if(!found)throw Error('Hue-Gerät nicht gefunden. Bitte neu laden.');
+  const name=typeof input.name==='string'?input.name.trim():'';
+  if(!name||name.length>60||/[\x00-\x1f]/.test(name))throw Error('Gerätenamen prüfen.');
+  return {...config,revision:(config.revision||0)+1,hueNames:{...config.hueNames,[found.id]:{rid:found.rid,name}}};
+}

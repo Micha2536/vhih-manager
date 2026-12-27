@@ -91,7 +91,7 @@
 .sourceGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .sourceGrid>*{min-width:0}
 .sourceGrid .full{grid-column:1/-1}
-#sourceFields small,.toolCard small{display:block;color:#575e79;line-height:1.55;margin-top:10px}
+#sourceFields small{display:block;color:#575e79;line-height:1.55;margin-top:10px}
 #sourceFields .moduleTop{margin-bottom:12px}
 #sourceFields .moduleTop button{height:30px;font-size:12px;color:#a03145}
 #sourceFields>button{margin-top:12px;width:100%}
@@ -104,7 +104,7 @@
 .motorButtons button{padding:0 12px}
 @media(max-width:520px){.sourceGrid{grid-template-columns:1fr}.integration button{white-space:normal}}
 
-.catalogTool{margin-bottom:0;align-content:center;background:linear-gradient(125deg,#fff,#f2f1ff)}
+.catalogTool{margin-bottom:0;align-content:center}
 .catalogTool a{display:inline-flex;background:white;border:1px solid #dcdfea;padding:12px 16px;border-radius:10px;font-size:14px;text-decoration:none}
 @media(min-width:851px){.catalogTool{grid-column:span 2}}
 .motionSearch{width:100%;margin-top:14px;color:var(--purple)}
@@ -117,3 +117,46 @@
 .motors .channelGroup:has(:checked){background:#f6f5ff;border-color:#9388ee}
 .velux .tile{background:#ffedef;color:#bd2337}
 .windowBeta{display:inline-block;vertical-align:middle;margin:3px 0 3px 8px;padding:4px 9px;border-radius:20px;background:#fff0d9;color:#894707;font-size:12px;line-height:1.2;font-weight:650;letter-spacing:normal;white-space:nowrap}
+.integration{position:relative}
+.integration:hover,.integration:focus-within{border-color:#a29af5;box-shadow:0 6px 20px #32207c0d}
+.integration .moduleAdd{position:relative;z-index:1}
+.integration .openModule{position:absolute;inset:0;grid-area:auto;width:100%;height:100%;border:0;border-radius:inherit;background:transparent;cursor:pointer;box-shadow:none;padding:0}
+.integration .openModule:focus-visible{outline:3px solid var(--purple)}
+.integration h2:after{content:' ›';color:var(--purple)}
+#allModules{margin-bottom:14px}
+#moduleHeading:focus{outline:none}
+#deviceEditor[data-module=modbus]{width:min(800px,95vw);max-height:92dvh}
+#deviceEditor[data-module=modbus] #newDevice{grid-template-columns:repeat(2,minmax(0,1fr))}
+#deviceEditor[data-module=modbus] #newDevice>*{grid-column:1/-1;min-width:0}
+#deviceEditor[data-module=modbus] #newDevice>label:nth-child(-n+3){grid-column:auto}
+.busSetup,.busFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.busSetup label:nth-child(-n+2),.busFields label:nth-child(-n+2){grid-column:span 2}
+.busActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:15px 0 8px}
+.busActions strong{margin-right:auto;font-size:15px}
+.busActions button{height:36px;font-size:13px;padding:0 12px}
+.busActions button:last-child{color:var(--purple)}
+.busList{margin-top:10px;border:1px solid var(--border);border-radius:14px;max-height:45dvh;overflow:auto}
+.busRow{display:grid;grid-template-columns:22px minmax(0,1fr);padding:0 14px;gap:10px}
+.busRow+.busRow{border-top:1px solid var(--border)}
+.busRow:has(details[open]){background:#f7f7ff}
+.busRow>input{appearance:auto;width:18px;height:18px;accent-color:var(--purple);margin:19px 0 0;cursor:pointer}
+.busRow summary{cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px 0;font-size:14px;overflow-wrap:anywhere}
+.busRow summary::-webkit-details-marker{display:none}
+.busRow summary b{margin-left:auto;color:#08765e}
+.busRow summary:after{content:'＋';color:var(--purple);font-size:18px}
+.busRow details[open] summary:after{content:'−'}
+.busRow:has(>input:first-child:not(:checked))>details:not([open]) summary{color:#696e86}
+#sourceFields .busRow small{font-weight:400;margin:2px 0 0;font-size:12px}
+.busFields{margin:0;border:none;padding:6px 0 14px;min-width:0}
+.busFields small{grid-column:1/-1}
+.busFields small:empty{display:none}
+#sourceFields [role=status]:not(:empty){font-weight:600;color:#4232b2}
+@media(max-width:620px){
+#deviceEditor[data-module=modbus]{padding:16px}
+#deviceEditor[data-module=modbus] #newDevice>label:nth-child(-n+3){grid-column:1/-1}
+.busSetup,.busFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.busRow{padding:0 8px;gap:5px}
+.busList:has(details[open]){max-height:none}
+.busFields{margin-left:-26px}
+}
+.busRow>input[type=checkbox]:before{display:none}

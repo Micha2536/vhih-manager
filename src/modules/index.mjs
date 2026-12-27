@@ -1,3 +1,4 @@
+import {templates} from './modbus-profiles.mjs';
 import {VeluxError} from './velux-window.mjs';
 import {MotionError,UnconfirmedMove} from './motion-udp.mjs';
 import Node from '../node.mjs';
@@ -29,6 +30,15 @@ export function combine(hue,config,send,monitor){
       if(def.image)node.image=def.image;
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
       if(provider.id==='velux'&&device.source.window)row.window=true;
+      if(provider.id==='modbus'){
+        row.labels={};
+        row.stale=new Set();
+        const template=templates.find(t=>t.id===device.source.template);
+        for(const field of def.attributes){
+          const original=template?.points.find(p=>p.code===field.code);
+          if(original?.labels&&original.type===field.type&&original.address===field.address)row.labels[field.aid]=original.labels;
+        }
+      }
       entries.push(row);
       const values={};
       let tail=Promise.resolve(),pending=0;
@@ -45,8 +55,11 @@ export function combine(hue,config,send,monitor){
           tail=task.catch(()=>{});
           return task;
         },
-        online(ok){
-          if(ok)ctx.issue(null);
+        markStale(indices){
+          row.stale=new Set(indices.map(i=>node.attributes[i].id));
+        },
+        online(ok,issue=null){
+          if(ok||issue)ctx.issue(issue);
           const state=ok?1:2;
           if(node.state===state)return;
           node.state=state;
@@ -72,7 +85,7 @@ export function combine(hue,config,send,monitor){
         if(!field.type||attrIds.has(aid))throw Error('Attributkonflikt '+aid);
         attrIds.add(aid);
         const instance=field.instance??node.attributes.filter(a=>a.type===field.type).length;
-        const v=field.initial??0;
+        const v=provider.id==='modbus'?null:field.initial??0;
         const a=new Attribute(aid,id,instance,field.min??0,field.max,v,v,v,field.unit||'',field.step??1,Number(field.writable),field.type,'');
         a.name=field.name;
         node.attributes.push(a);

@@ -187,3 +187,21 @@ test('HiH-Spannungsanzeige lässt sich am gleichen Motor umstellen',()=>{
   }
   assert.throws(()=>edit(999),/Akkuspannung/);
 });
+
+test('Modbus TCP liefert gültige Register trotz SMA-Fehlwert und illegaler Adresse',async t=>{
+  const server=net.createServer(socket=>socket.on('data',req=>{
+    const index=req.readUInt16BE(8);
+    const response=Buffer.alloc(index===1?9:11);
+    req.copy(response,0,0,8);
+    response.writeUInt16BE(response.length-6,4);
+    response[8]=2;
+    if(index===1)response[7]|=0x80;
+    else response.writeInt16BE(index===0?-32768:240,9);
+    socket.write(response);
+  }));
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>server.close());
+  const points=[0,1,2].map(address=>({...bus.points[0],address,sma:true}));
+  const values=await readBus({...bus,host:'127.0.0.1',port:server.address().port,points});
+  assert.deepEqual(values,[null,null,24]);
+});

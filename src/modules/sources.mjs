@@ -1,3 +1,4 @@
+import {templates,profiles,formats,words} from './modbus-profiles.mjs';
 import {macOf,validMotorId} from './motion-udp.mjs';
 import {localIp,dir,read} from '../storage.mjs';
 import path from 'node:path';
@@ -12,6 +13,16 @@ export const measurements={
   1:['Schalter','',0,1,16],4:['Energie','Wh',0,1e12,32],5:['Temperatur','°C',-273.15,2000,3009],
   7:['Luftfeuchte','%',0,100,3010],8:['Batterie','%',0,100,32],
   25:['Bewegung','',0,1,4011],195:['Spannung','V',0,1e6,32],267:['Leistung','W',-1e9,1e9,32]
+};
+export const busTypes={
+  ...measurements,3:['Momentanverbrauch','W',-1e9,1e9,32],22:['Stufe','',0,65535,32],
+  193:['Stromstärke','A',-1e6,1e6,32],194:['Frequenz','Hz',0,1e6,32],
+  213:['Gerätestatus','',0,4294967295,32],214:['Restlaufzeit','h',0,1e10,32],
+  222:['Mehrstufiger Eingang','',-1e12,1e12,32],239:['Energie aktuell','kWh',0,1e12,38],
+  264:['Einspeisung','W',-1e9,1e9,38],265:['Netzbezug','W',-1e9,1e9,38],
+  266:['Erzeugung','W',-1e9,1e9,38],268:['Batterieleistung','W',-1e9,1e9,38],
+  273:['Batterieladestand','%',0,100,38],276:['Einspeisung gesamt','kWh',0,1e12,32],
+  277:['Netzbezug gesamt','kWh',0,1e12,32]
 };
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
 function integer(n,min,max){
@@ -51,14 +62,24 @@ export function normalize(module,input,previous){
   }else{
     out.port=integer(s.port,1,65535);
     const bus=module==='modbus';
-    if(bus){out.unit=integer(s.unit,0,255);out.interval=integer(s.interval,2,3600)}
-    check(Array.isArray(s.points)&&s.points.length&&s.points.length<=9,'Ein bis neun Attribute angeben.');
+    const template=bus&&templates.find(t=>t.id===s.template);
+    if(bus){
+      if(s.template){check(template,'Unbekannte Modbus-Vorlage.');out.template=template.id}
+      if(s.profile!=null){
+        check(Number.isInteger(s.profile)&&Object.hasOwn(profiles,s.profile),'homee-Profil prüfen.');
+        out.profile=s.profile;
+      }
+      out.unit=integer(s.unit,0,255);
+      out.interval=integer(s.interval,template?.minInterval||2,3600);
+    }
+    const limit=bus?64:9;
+    check(Array.isArray(s.points)&&s.points.length&&s.points.length<=limit,'1 bis '+limit+' Attribute angeben.');
     const saved=previous?.points||[];
     let last=previous?.last||0;
     const instances={...previous?.instances};
     const used=new Set();
     out.points=s.points.map(p=>{
-      check(Number.isInteger(p.type)&&Object.hasOwn(measurements,p.type)&&(!bus||p.type!==1),'Ungültiger Attributtyp.');
+      check(Number.isInteger(p.type)&&Object.hasOwn(bus?busTypes:measurements,p.type),'Ungültiger Attributtyp.');
       const old=saved.find(r=>r.slot===p.slot);
       check(!p.slot||old?.type===p.type,'Attributtyp bleibt fest. Neues Attribut anlegen.');
       const slot=old?.slot??++last;
@@ -68,9 +89,19 @@ export function normalize(module,input,previous){
       instances[p.type]=Math.max(instances[p.type]||0,instance+1);
       const row={slot,instance,type:p.type,name:text(p.name,50)};
       if(bus){
-        check(['holding','input'].includes(p.bank)&&['u16','i16','u32','i32','float'].includes(p.format),'Registerformat prüfen.');
-        row.address=integer(p.address,0,p.format.endsWith('16')?65535:65534);
+        check(['holding','input'].includes(p.bank)&&typeof p.format==='string'&&Object.hasOwn(formats,p.format),'Registerformat prüfen.');
+        row.address=integer(p.address,0,65536-words(p.format));
         check(Number.isFinite(p.factor)&&p.factor!==0&&Math.abs(p.factor)<=1e9,'Faktor prüfen.');
+        const [,unit,min,max]=busTypes[p.type];
+        if(p.code){
+          check(template&&template.points.some(r=>r.code===p.code),'Registervorlage prüfen.');
+          row.code=p.code;
+        }
+        row.unit=text(p.unit??unit,16,true);
+        row.min=p.min??min;row.max=p.max??max;row.step=p.step??([1,25,213].includes(p.type)?1:0.01);
+        row.offset=p.offset??0;row.sma=p.sma===true;
+        check([row.min,row.max,row.step,row.offset].every(v=>Number.isFinite(v)&&Math.abs(v)<=Number.MAX_SAFE_INTEGER)
+          &&row.min<row.max&&row.step>0&&row.step<=row.max-row.min,'Bereich und Schrittweite prüfen · '+row.name);
         Object.assign(row,{bank:p.bank,format:p.format,swap:p.swap===true,factor:p.factor});
       }else{
         row.topic=topic(p.topic);
@@ -79,7 +110,7 @@ export function normalize(module,input,previous){
       }
       return row;
     });
-    check(!out.points.some(p=>p.type===1)||out.points.some(p=>p.type===1&&p.instance===0),
+    check(bus||!out.points.some(p=>p.type===1)||out.points.some(p=>p.type===1&&p.instance===0),
       'Den ersten Schalter als Basis beibehalten.');
     const commands=out.points.filter(p=>p.command).map(p=>p.command);
     check(new Set(commands).size===commands.length&&!out.points.some(p=>commands.includes(p.topic)),'Schalt- und Statusthemen müssen getrennt sein.');
@@ -92,12 +123,12 @@ export function describe(device){
   const {source:s,module,id}=device;
   if(s.points){
     const attributes=s.points.map(p=>{
-      const [,unit,min,max]=measurements[p.type];
-      return {...p,unit,min,max,step:[1,25].includes(p.type)?1:0.01,writable:!!p.command,
+      const [,unit,min,max]=busTypes[p.type];
+      return {unit,min,max,step:[1,25].includes(p.type)?1:0.01,...p,writable:module==='mqtt'&&!!p.command,
         aid:20000000+id*1000+p.slot};
     });
     const types=attributes.map(a=>a.type);
-    const profile=types.includes(1)?16:types.includes(5)&&types.includes(7)?3001:measurements[types[0]][4];
+    const profile=s.profile??(types.includes(1)?16:types.includes(5)&&types.includes(7)?3001:busTypes[types[0]][4]);
     return {device,profile,attributes};
   }
   const attributes=[

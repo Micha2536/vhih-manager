@@ -21,12 +21,13 @@ function field(tag,text,cls){
 function value(a){
   const v=a.value;
   if(v==null)return '–';
+  if(a.display)return a.display;
   if(a.type===1)return v?'Ein':'Aus';
   if(a.type===135)return ['Geöffnet','Geschlossen','Gestoppt','Öffnet','Schließt'][v]??String(v);
   if(a.type===25)return v?'Bewegung':'Keine Bewegung';
   if(a.type===23)return '#'+Number(v).toString(16).padStart(6,'0').toUpperCase();
   if(a.type===40)return v===1?'Gedrückt':'Losgelassen';
-  const unit=({15:'%',2:'%',5:'°C',8:'%',11:'Hue-Rohwert',42:'Mirek'})[a.type]||a.unit||'';
+  const unit=a.customUnit??(({15:'%',2:'%',5:'°C',8:'%',11:'Hue-Rohwert',42:'Mirek'})[a.type]||a.unit||'');
   return Number(v).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unit:'');
 }
 function elapsed(sec){
@@ -182,7 +183,7 @@ function deviceControls(card,d){
 function drawDevices(){
   const q=el('deviceSearch').value.toLowerCase().trim(), filter=el('deviceFilter').value;
   const list=el('deviceList');
-  const results=devices.filter(d=>(!filter||(filter==='problem'?d.status!=='present':d.kind===filter))&&
+  const results=devices.filter(d=>(!filter||(filter==='hue'?!moduleKinds.includes(d.kind):filter==='problem'?d.status!=='present':d.kind===filter))&&
     [d.name,d.id,d.rid,...Object.values(d.pins),...d.attrs.flatMap(a=>[a.id,a.name,labels[a.type]])].join(' ').toLowerCase().includes(q));
   el('deviceCount').textContent=results.length+' von '+devices.length+' Geräten · '+results.reduce((n,d)=>n+d.attrs.length,0)+' Attribute';
   const keep=new Set();
@@ -213,6 +214,11 @@ function drawDevices(){
     if(summary.lastChild!==current)summary.lastChild.replaceWith(current);
     const body=card.lastChild;
     body.replaceChildren(field('small','Profil '+d.profile+(moduleKinds.includes(d.kind)?' · Modul-ID ':' · Hue-ID ')+(d.rid||'offen')));
+    if(moduleKinds.includes(d.kind)||d.rid){
+      const edit=field('button','Bearbeiten');
+      edit.onclick=()=>document.dispatchEvent(new CustomEvent('edit-device',{detail:d}));
+      body.append(edit);
+    }
     for(const a of d.attrs){
       const row=field('div','','attr');
       const info=field('div',a.name||labels[a.type]||'Attribut');

@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.2
+# vHiH Manager · Alpha 7.3
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-71).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-72).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -45,15 +45,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.1
+## Update von Alpha 1 bis 7.2
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.2.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.3.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.2.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.3.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -65,7 +65,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.2.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.3.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -83,24 +83,43 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete. Bei einem abge
 
 ## Geräte und Module
 
+Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbeiten** öffnest du die Einstellungen eines Geräts. **← Alle Module** führt zurück zur Übersicht. Über **＋** auf der Kachel legst du direkt ein Gerät an. Bei Hue übernimmt die Bridge die Geräte automatisch. Im aufgeklappten Geräteeintrag kannst du einen eigenen Anzeigenamen vergeben. Der Name in der Hue-App bleibt erhalten.
+
 - **Philips Hue** · Auf `/hue` die lokale IP der physischen Hue Bridge speichern, die Link-Taste drücken und koppeln. Danach den Dienst starten oder neu starten. Die übernommenen Lampen, Räume, optionalen Zonen, unterstützten Taster und Sensoren erscheinen automatisch. Helligkeit, Farbe und Weißtemperatur stehen je nach Ausstattung zur Verfügung. Panel, Ereignisabruf mit Ruheprüfung, Live-Log und Diagnose stammen aus dem Hue-Projekt.
 - **Shelly** · Schalter und Steckdosen ab Gen 2 mit lokaler RPC-Schnittstelle ohne Passwort. Pro Shelly wird ein Gerät mit einzeln schaltbaren Kanälen angelegt. Der Manager fragt den Zustand alle zehn Sekunden ab.
 - **Testlicht** · Virtueller Schalter und Dimmer ohne Hardware. Die Spalte „Manuell angelegte Geräte“ dient der Verwaltung. Schalten und Dimmen erfolgt unter „Geräte“.
 - **Modbus TCP und MQTT-Eingang** · Messwerte eines Geräts zusammenfassen. Über MQTT sind auch Schalter möglich.
 - **MotionBlinds und VELUX ACTIVE** · Position eines Antriebs lesen und ändern. MotionBlinds erkennt Motoren nach Eingabe der Gateway-IP und des Secretcodes.
-- **homee-Tool** · Der neue Link unter Module und Diagnose ersetzt das alte Debug-Werkzeug.
+- [homee-Tool öffnen ↗](http://homee-tool.de/)
 
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
 
-### Modbus TCP und MQTT-Eingang
+### Modbus TCP
 
-Beide Module erlauben ein bis neun Attribute pro Gerät. Wähle **Modul → Gerät anlegen**, vergib einen Namen und füge bei Bedarf weitere Attribute hinzu. Die Nummern und Instanzen bestehender Attribute bleiben beim Bearbeiten erhalten. Für einen anderen Typ ein neues Attribut anlegen. Entfernte Attribute verlieren ihre Zuordnung zu Automationen.
+1. Klicke auf **＋ Modbus TCP anlegen** und wähle eine SHB-Vorlage oder **Eigene Register**.
+2. Prüfe Server-IP, Port, Unit-ID und Abfrageintervall am Gerät. Das **homee-Profil** kannst du unabhängig von der Vorlage ändern. Bei **Automatisch** bestimmen die gewählten Attribute das Profil.
+3. Wähle 1 bis 64 Attribute. Die Suche filtert nach Name und Adresse. **Alle** und **Keine** wirken auf die sichtbaren Treffer. Klappe ein Register auf, um Bezeichnung, Typ, Einheit, Messbereich, Schrittweite und Registerdaten zu ändern.
+4. **Werte testen** liest die Auswahl direkt vom Gerät, ohne zu speichern oder den Dienst neu zu starten. Prüfe die Ergebnisse an den Registern. Wähle den Übertragungsweg und speichere.
 
-**Modbus TCP** liest Input-Register (FC 04) und Holding-Register (FC 03). Die Abfrage beginnt bei Adresse 0. Übernimm IP, Port, Unit-ID, Wortfolge und Adressen aus der Dokumentation deines Geräts. Beispiel für einen Temperaturfühler mit dem Rohwert −45 und einer Auflösung von 0,1 °C pro Schritt. Wähle **Temperatur**, **Int16** und Faktor **0,1**. Im Panel erscheinen −4,5 °C. Unterstützt sind auch UInt16, Int32, UInt32 und Float32. Ein fehlgeschlagenes Register setzt das Gerät bis zum nächsten erfolgreichen Durchlauf auf unerreichbar. Es werden keine Register geschrieben.
+| Vorlage | Unit-ID ab Werk oder Vorschlag | Attribute | homee-Profil |
+| --- | ---: | ---: | --- |
+| Victron Energy GX-System / Venus OS | 100 | 22 | Energiemanager |
+| Victron Energy Solar Charger / MPPT über GX | 226 | 13 | Energiemanager |
+| SMA Sunny Boy | 3 | 11 | Energiemanager |
+| MENNEKES AMTRON 4You 500 / 4Business 700 | 1 | 31 | Ohne Profil |
+| B-Control / TQ EM300 | 247 | 17 | Energiezähler |
+
+Der Manager liest ausschließlich Holding-Register (FC 03) und Input-Register (FC 04) mit Adressen ab 0. Relais und Grenzwerte sind ebenfalls nur lesbar. Unterstützt sind Int16/32/64, UInt16/32/64 und Float32/64. Ganze 64-Bit-Werte außerhalb des sicheren JavaScript-Zahlenbereichs werden verworfen. Der Manager multipliziert den Rohwert mit dem Faktor und addiert den Offset. Aus −45 mit Faktor 0,1 und Offset 0 werden −4,5 °C.
+
+Bei einzelnen fehlenden Messwerten laufen die übrigen Abfragen weiter. Die Diagnose nennt betroffene Register. Bei vollständigem Ausfall gilt das Gerät als unerreichbar. SMA-Fehlwerte werden bei der SMA-Vorlage automatisch ausgelassen.
+
+Die Geräte-ID und die IDs und Instanzen beibehaltener Attribute bleiben beim Bearbeiten erhalten. Beim Typwechsel entsteht eine neue Attribut-ID. Prüfe beim Entfernen, Typwechsel oder Vorlagenwechsel die betroffenen homee-Automationen.
 
 ![Modbus-Konfiguration mit Beispieldaten](docs/modbus.png)
 
-**MQTT-Eingang** abonniert konkrete Themen auf deinem lokalen Broker. Das ist unabhängig von der Ausgabe über **Anbindung → MQTT Discovery**. Die Ausgabe kann zum Beispiel über HiH erfolgen.
+### MQTT-Eingang
+
+Der MQTT-Eingang unterstützt 1 bis 9 Attribute pro Gerät und abonniert konkrete Themen auf deinem lokalen Broker. Das ist unabhängig von der Ausgabe über **Anbindung → MQTT Discovery**. Die Ausgabe kann zum Beispiel über HiH erfolgen.
 
 - Für die Nachricht `{"raum":{"temperatur":21.5}}` auf `haus/kueche/status` wählst du Temperatur, das genannte Statusthema und den JSON-Pfad `raum.temperatur`. Bei einem reinen Zahlenwert bleibt der Pfad leer.
 - Für einen Schalter gibst du zum Beispiel `haus/licht/status` und `haus/licht/set` an. Der Manager sendet `ON` oder `OFF` ohne Retain. Erst die Rückmeldung ändert den angezeigten Zustand. Als Status sind auch true/false und 1/0 möglich.
@@ -187,12 +206,6 @@ Der Manager erkennt Fenster über `velux_type=window`. Fehlt der Produkttyp, pr�
 Die Implementierung orientiert sich am [Kopplungsablauf von ha-velux-active](https://github.com/Niek/ha-velux-active#pairing-with-your-gateway). Mit simuliertem Gateway getestet. Die tatsächliche Kompatibilität mit der installierten Firmware muss vor Ort geprüft werden.
 
 Bei beiden Antrieben steht 0 % für offen und 100 % für geschlossen. Unter **Geräte** das Gerät aufklappen. Neben Auf und Ab gibt es einen Positionsregler. MotionBlinds sendet einen Stoppbefehl. Bei VELUX setzt **Position halten** die zuletzt abgefragte Position als neues Ziel. Das ist kein sofortiger Motorstopp. Die Anzeige folgt der nächsten Statusmeldung. Über MQTT Discovery meldet der Manager Antriebe als `cover`. Die Darstellung und Steuerung im homee-Core ist noch nicht bestätigt. Teste zunächst unter Aufsicht mit freiem Fahrweg.
-
-### Neues homee-Tool
-
-Unter **Module** und **Diagnose** öffnet **homee-Tool öffnen** die externe Seite [homee-tool.de](http://homee-tool.de/) in einem neuen Tab. In der lokalen HTTP-Variante **homee IP** wählen und die IP des Managers eintragen. Bei Macvlan die eigene Container-IP verwenden. Benutzer ist `homee`, das Kennwort steht unter `homee` in `data/access.json`. Der Link übermittelt keine Anmeldedaten. Die Anmeldung erfolgt über das externe Tool. Nur in einem vertrauenswürdigen Netzwerk verwenden.
-
-Für den Zugriff auf die virtuelle Bridge muss **homee in homee** oder **HiH + MQTT** aktiv sein. Die virtuelle Bridge zeigt nur Geräte, die für HiH freigegeben sind. Um die über MQTT angelernten Geräte zu sehen, im Tool das echte homee auswählen.
 
 ### Shelly hinzufügen und bearbeiten
 

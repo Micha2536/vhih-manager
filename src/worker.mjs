@@ -55,6 +55,10 @@ async function start(){
   const hihAttributes=new Set(nodes.flatMap(n=>n.attributes.map(a=>a.id)));
   if(api)await checkHomeePorts();
   hue?.persist();
+  for(const {node,rid} of hue?.model.entries||[]){
+    const alias=config.hueNames?.[node.id];
+    if(alias&&alias.rid===rid)node.name=alias.name;
+  }
   monitor.ready(model);
   control=runtime.control;
   if(api){

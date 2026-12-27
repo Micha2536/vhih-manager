@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="monitor.css?v=3">
 <script src="monitor.js?v=5" defer></script>
 <link rel="stylesheet" href="manager.css">
+<script src="modbus.js" defer></script>
 <script src="sources.js" defer></script>
 <script src="manager.js" defer></script>
 </head>
@@ -59,7 +60,7 @@
 <section class="card section" id="devices" hidden>
 <div class="toolrow"><div><h2>Geräteübersicht</h2><p id="deviceCount"></p></div>
 <div class="filters"><input type="search" id="deviceSearch" placeholder="Name, ID oder UUID" aria-label="Geräte suchen"><select id="deviceFilter" aria-label="Geräte filtern">
-<option value="">Alle Geräte</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlichter</option><option value="light">Lichter</option><option value="room">Räume</option><option value="zone">Zonen</option><option value="device">Sensoren und Taster</option><option value="relative_rotary">Drehregler</option><option value="problem">Fehlend oder unerreichbar</option></select></div></div>
+<option value="">Alle Geräte</option><option value="hue">Philips Hue</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlichter</option><option value="light">Lichter</option><option value="room">Räume</option><option value="zone">Zonen</option><option value="device">Sensoren und Taster</option><option value="relative_rotary">Drehregler</option><option value="problem">Fehlend oder unerreichbar</option></select></div></div>
 <div id="deviceList"></div>
 </section>
 <section class="card section" id="events" hidden>
@@ -70,7 +71,7 @@
 <div id="logList"></div>
 </section>
 <section class="grid section" id="status" hidden>
-<div class="card toolCard"><div><h2>homee-Tool</h2><p id="toolAddress"></p><small>Externe Seite · Anmeldung direkt im Tool. Zugangsdaten werden nicht über den Link übermittelt.</small></div><a href="http://homee-tool.de/" rel="noopener noreferrer" target="_blank">homee-Tool öffnen ↗</a></div>
+<div class="toolCard"><a href="http://homee-tool.de/" rel="noopener noreferrer" target="_blank">homee-Tool öffnen ↗</a></div>
 <div class="card"><h2>Diagnose</h2><p id="diagSummary">Warte auf die Bridge …</p><div id="issues"></div><p><a id="portCheck" target="_blank" rel="noopener noreferrer">homee-Port 7681 testen ↗</a></p></div>
 <div class="card backup"><span class="tile"><svg class="i"><use href="#layers"/></svg></span><h2>Hue-Zuordnungen sichern</h2>
 <p>Der Download enthält den letzten beim Start gespeicherten Bestand mit Geräte-IDs, Attributen und Hue-Zuordnungen. Zugangsdaten und homee-Backups sind nicht enthalten.</p>
@@ -99,8 +100,8 @@
 <section id="modules">
 <div id="catalog"></div>
 <section class="card section" id="manual">
-<div class="toolrow"><div><h2>Manuell angelegte Geräte</h2><p>Pausierte Geräte behalten ihre ID.</p></div><button id="addDevice" class="primary">＋ Gerät anlegen</button></div>
-<div id="manualList"></div>
+<div class="toolrow"><div><button id="allModules" hidden>← Alle Module</button><h2 id="moduleHeading" tabindex="-1">Manuell angelegte Geräte</h2><p>Pausierte Geräte behalten ihre ID.</p></div><button id="addDevice" class="primary">＋ Gerät anlegen</button></div>
+<div id="manualList"></div><p class="manualEmpty" id="moduleEmpty" hidden></p>
 </section>
 </section>
 <div id="settings" hidden>
@@ -128,13 +129,13 @@
 <button data-action="stop" class="danger" disabled><svg class="i"><use href="#stop"/></svg>Stoppen</button>
 </div>
 </section>
-<footer><span id="hint">Geänderte Einstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 7.2</span></footer>
+<footer><span id="hint">Geänderte Einstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 7.3</span></footer>
 </main>
 <dialog id="dialog" aria-labelledby="title"><h2 id="title"></h2><p id="question"></p><form method="dialog"><button value="no">Abbrechen</button><button value="yes" id="yes" class="primary">Bestätigen</button></form></dialog>
 <dialog id="deviceEditor" aria-labelledby="editorTitle">
 <form id="newDevice">
 <div class="toolrow"><h2 id="editorTitle">Gerät anlegen</h2><button class="icon" type="button" aria-label="Schließen" id="cancelEditor">×</button></div>
-<label>Modul<select name="module" id="provider"><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlicht</option></select></label>
+<label>Modul<select name="module" id="provider"><option value="hue" hidden disabled>Philips Hue</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlicht</option></select></label>
 <label>Gerätename<input name="name" maxlength="60" placeholder="z. B. Leselampe" required></label>
 <div id="shellyFields">
 <div class="scanButtons"><button id="scan" type="button">Shellys suchen</button><button type="button" id="probe">IP prüfen</button></div>

@@ -6,9 +6,15 @@ const sensors={
   25:['Bewegung','motion'],11:['Beleuchtungsstärke','illuminance','lx'],
   267:['Leistung','power','W'],4:['Energie','energy','Wh']
 };
+function sensor(kind,a){
+  if(kind!=='modbus')return sensors[a.type];
+  const classes={W:'power',kW:'power',Wh:'energy',kWh:'energy',A:'current',V:'voltage',Hz:'frequency','°C':'temperature'};
+  const cls=a.unit==='%'?({7:'humidity',8:'battery',273:'battery'})[a.type]:Object.hasOwn(classes,a.unit)?classes[a.unit]:undefined;
+  return [a.name,a.type===25?'motion':cls,a.unit||undefined];
+}
 export function supported(row,controls){
   if(row.missing)return false;
-  return !!controls?.[15]||!!controls?.[1]||row.node.attributes.some(a=>sensors[a.type]);
+  return !!controls?.[15]||!!controls?.[1]||row.node.attributes.some(a=>sensor(row.kind,a));
 }
 export function discovery(row,c,uid,writable){
   if(!supported(row,c))return null;
@@ -77,13 +83,13 @@ export function discovery(row,c,uid,writable){
     components.cover=cover;
   }
   for(const a of node.attributes){
-    const spec=sensors[a.type];
+    const spec=sensor(kind,a);
     if(!spec)continue;
     const [label,device_class,unit]=spec;
     const key='a'+a.id;
     components[key]={name:a.name||label,unique_id:id+'_'+key,platform:a.type===25?'binary_sensor':'sensor',
       device_class,unit_of_measurement:unit,value_template:'{{ value_json.'+key+' }}'};
-    if(a.current_value!=null)state[key]=a.type===25?(a.current_value?'ON':'OFF'):
+    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=a.type===25?(a.current_value?'ON':'OFF'):
       a.type===11?Number(Math.pow(10,(a.current_value-1)/10000).toFixed(2)):a.current_value;
   }
   return {configTopic,config,state,commandTopic,commands};

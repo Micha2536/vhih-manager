@@ -83,6 +83,12 @@ test('Panel ohne Kopplung, Login, Zugriffsschutz und Neustart',{timeout:15000},a
   assert.equal((await control({})).status,401);
   assert.equal((await control(headers)).status,403);
   const protectedHeaders={...headers,'X-Hue-Panel':'1'};
+  assert.equal((await fetch(url+'/api/modbus/profiles',{headers})).status,403);
+  const catalog=await (await fetch(url+'/api/modbus/profiles',{headers:protectedHeaders})).json();
+  assert.equal(catalog.templates.length,5);
+  const probe=await fetch(url+'/api/modbus/test',{method:'POST',headers:{...protectedHeaders,'Content-Type':'application/json'},
+    body:JSON.stringify({host:'example.org'})});
+  assert.equal(probe.status,400);
   assert.equal((await control(protectedHeaders,177)).status,400);
   assert.equal((await control(protectedHeaders)).status,503);
   const save=(value,extra={})=>fetch(url+'/api/config',{method:'POST',headers:{...headers,'Content-Type':'application/json',...extra},body:JSON.stringify({action:'save',field:'ip',value,previous:''})});
