@@ -83,7 +83,7 @@ export function createMonitor(mode='hih',route=()=>mode) {
     if(usesMqtt(mode)&&broker===false)problems.push('MQTT-Broker nicht erreichbar.');
     if(usesHih(mode)&&model && !sockets.size) problems.push('Kein offener homee-WebSocket.');
     const devices=[];
-    for (const {node,kind,missing,rid,pins,issue:moduleIssue} of index.values()) {
+    for (const {node,kind,missing,rid,pins,window:isWindow,issue:moduleIssue} of index.values()) {
       const paused=missing&&['shelly','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
       if(missing&&!paused) problems.push('#'+node.id+' '+node.name+' · reserviert, im Abruf nicht enthalten');
       else if(!paused&&moduleIssue) problems.push('#'+node.id+' '+node.name+' · '+moduleIssue);
@@ -91,6 +91,7 @@ export function createMonitor(mode='hih',route=()=>mode) {
       for(const a of node.attributes) if(a.current_value==null)
         problems.push('#'+a.id+' '+node.name+' · kein aktueller Wert');
       if(view==='devices') devices.push({id:node.id,name:node.name,profile:node.profile,kind,rid,pins,
+        ...(isWindow?{window:true}:{}),
         controls:missing||node.state===2?undefined:model.controls?.get(node.id),
         output:route(node.id),mqtt:supported({node,missing},model.controls?.get(node.id)),
         status:paused?'paused':missing?'missing':node.state===2?'offline':'present',

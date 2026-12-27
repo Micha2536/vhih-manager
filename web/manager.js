@@ -256,12 +256,15 @@
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
       const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.name)+' anlegen',
         ()=>hue?document.querySelector('[data-view=settings]').click():add(m.id),hue?'primary':'');
-      card.append(top,el('h2',m.name),el('p',m.description),action);
+      const heading=el('h2',m.name);
+      if(m.id==='velux')heading.append(el('span','Fenster · Beta','windowBeta'));
+      card.append(top,heading,el('p',m.description),action);
       catalog.append(card);
       for(const device of m.devices){
         const row=el('div',null,'row');
         const info=el('div');
         info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+(device.source?' · '+(device.source.host||device.source.motor):'')+' · '+choices[routeOf(device.id)]));
+        if(device.source?.window)info.querySelector('strong').append(el('span','Dachfenster · Beta','windowBeta'));
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
         if(m.id==='demo_default')badge.dataset.virtual='1';

@@ -107,3 +107,17 @@ test('Fenster nur nach Paarung, mit Signatur, ohne Regenschutz-Override und mit 
   assert.notDeepEqual([commands[0].nonce,commands[0].timestamp],[commands[1].nonce,commands[1].timestamp]);
   await assert.rejects(client.move(source,15,50),/abgelehnt/);
 });
+
+test('Panel unterscheidet VELUX-Fenster und Rollläden ohne Umbenennung der HiH-Geräte',async()=>{
+  const {combine}=await import('../src/modules/index.mjs');
+  const {createMonitor}=await import('../src/monitor.mjs');
+  const devices=[true,false].map((window,i)=>({module:'velux',id:10020+i,name:'Dach '+i,
+    enabled:true,source:{home:'home',motor:'motor'+i,bridge:'gateway',window}}));
+  const monitor=createMonitor();
+  const {model}=combine(null,{devices},()=>{},monitor);
+  monitor.ready(model);
+  const rows=monitor.snapshot('devices').devices;
+  assert.equal(rows[0].window,true);
+  assert.equal(rows[1].window,undefined);
+  assert.deepEqual(model.entries.map(r=>[r.node.id,r.node.name]),[[10020,'Dach 0'],[10021,'Dach 1']]);
+});

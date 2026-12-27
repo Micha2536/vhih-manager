@@ -257,7 +257,7 @@ function veluxEditor(root,source){
   const submit=$('newDevice').querySelector('[type=submit]');
   const registered=config.modules.find(m=>m.id==='velux').devices;
   if(source){
-    root.append(make('small','VELUX ACTIVE · '+(source.window?'Dachfenster':'Antrieb')+' · Haus '+source.home+' · Motor '+source.motor));
+    root.append(make('small','VELUX ACTIVE · '+(source.window?'Dachfenster · Beta':'Antrieb')+' · Haus '+source.home+' · Motor '+source.motor));
     return {get:()=>source,writable:()=>true};
   }
   const grid=make('div',null,'sourceGrid');
@@ -286,7 +286,7 @@ function veluxEditor(root,source){
       seen.add(key);
       const group=make('div',null,'channelGroup');
       pairing.append(group);
-      group.append(make('strong',d.house+' · Gateway '+(d.bridge||'unbekannt')));
+      group.append(make('strong',d.house+' · Gateway '+(d.bridge||'unbekannt')),make('span','Fenster · Beta','windowBeta'));
       const note=make('small');
       note.setAttribute('role','status');
       if(d.paired||!d.bridge){
@@ -374,6 +374,7 @@ function veluxEditor(root,source){
         box.type='checkbox';box.disabled=!!known;
         info.append(make('strong',known?.name||d.name),make('small',d.house+' · '+d.motor+' · '+(d.window?'Dachfenster':d.veluxType||'Typ unbekannt')),
           make('small',(d.position==null?'Position unbekannt':d.position+' % geschlossen')+(d.bridge?'':' · Bridge unbekannt')));
+        if(d.window)info.querySelector('strong').append(make('span','Beta','windowBeta'));
         label.append(box,info);
         if(known)label.append(make('span','Angelegt','badge ready'));
         row.append(label);
@@ -382,7 +383,7 @@ function veluxEditor(root,source){
         box.onchange=()=>{name.hidden=!box.checked;name.required=box.checked;refresh()};
         const kind=make('select');
         if(!d.window&&!d.veluxType){
-          kind.add(new Option('Rollladen','blind'));kind.add(new Option('Dachfenster','window'));
+          kind.add(new Option('Rollladen','blind'));kind.add(new Option('Dachfenster · Beta','window'));
           kind.setAttribute('aria-label','Gerätetyp '+d.name);
           kind.onchange=()=>{d.window=kind.value==='window';showGateways();refresh()};
           row.append(kind);

@@ -72,7 +72,7 @@ function deviceControls(card,d){
   const types=[1,2,42,23,15].filter(t=>c[t]);
   const switches=['shelly','mqtt'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
   const multi=switches.length>1;
-  const signature=JSON.stringify([d.rid,d.name,switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
+  const signature=JSON.stringify([d.rid,d.name,d.window,switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
   if(card.signature!==signature){
     card.signature=signature;
     const toolbar=field('div','','lamp-controls');
@@ -161,7 +161,7 @@ function deviceControls(card,d){
     }
     if(c[135]){
       const group=field('div','','motorButtons');
-      for(const [operation,title] of ['Auf','Ab',d.kind==='velux'?'Position halten':'Stopp'].entries()){
+      for(const [operation,title] of [d.window?'Öffnen':'Auf',d.window?'Schließen':'Ab',d.kind==='velux'?'Position halten':'Stopp'].entries()){
         const btn=field('button',title);
         btn.onclick=()=>submit(135,operation,0);
         group.append(btn);
@@ -170,7 +170,8 @@ function deviceControls(card,d){
     }
     card.ui={toolbar,note,toggle,render};
     card.children[1].replaceChildren(toolbar);
-    if(c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. Die Position aktualisiert sich beim nächsten Abruf.'));
+    if(d.window&&c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. „Position halten“ kann verzögert reagieren. Für einen direkten Stopp den VELUX-Taster verwenden.'));
+    else if(c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. Die Position aktualisiert sich beim nächsten Abruf.'));
     else if(!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
     card.children[1].hidden=!toolbar.children.length;
   }
@@ -198,6 +199,7 @@ function drawDevices(){
     card.cache=hash;
     const label=field('div','','label');
     label.append(field('strong',d.name),field('small',names[d.kind]+' · '+d.attrs.length+' Attribute · '+({local:'Lokal',mqtt:'MQTT',hih:'HiH'})[d.output]));
+    if(d.window)label.querySelector('strong').append(field('span','Dachfenster · Beta','windowBeta'));
     const ui=deviceControls(card,d);
     label.append(ui.note);
     const summary=card.firstChild;

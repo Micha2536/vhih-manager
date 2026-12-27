@@ -116,3 +116,4 @@
 .motorChoice input:before,.motorChoice input:after{display:none}
 .motors .channelGroup:has(:checked){background:#f6f5ff;border-color:#9388ee}
 .velux .tile{background:#ffedef;color:#bd2337}
+.windowBeta{display:inline-block;vertical-align:middle;margin:3px 0 3px 8px;padding:4px 9px;border-radius:20px;background:#fff0d9;color:#894707;font-size:12px;line-height:1.2;font-weight:650;letter-spacing:normal;white-space:nowrap}
