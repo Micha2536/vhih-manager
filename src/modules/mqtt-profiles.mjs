@@ -22,7 +22,7 @@ export const mqttTemplates=[
     hint:'Für SENSOR-Nachrichten mit ENERGY-Objekt. Passe das vollständige Statusthema an.',
     points:meter.map((p,i)=>({...p,path:'ENERGY.'+['Power','Total','Voltage','Current'][i]}))},
   {id:'switch',title:'Schalter · Ein Kanal',base:'haus/licht',profile:16,
-    hint:'Status auf /status und Schaltbefehle auf /set. Die Rückmeldung bestimmt den Zustand.',
+    hint:'Status auf /status, Befehle auf /set. Ohne Rückmeldung startet die Anzeige mit dem letzten bestätigten Zustand, beim ersten Mal mit Aus.',
     points:[point('switch','Schalter',1,'','{topic}/status',{command:'{topic}/set'})]},
   {id:'dual',title:'Schalter · Zwei Kanäle',base:'haus/relais',profile:18,
     hint:'Zwei Schaltkanäle in einem Gerät mit getrennten Themen und Instanzen.',

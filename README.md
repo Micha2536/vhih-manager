@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.5
+# vHiH Manager · Alpha 7.6
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-74).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-75).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.4
+## Update von Alpha 1 bis 7.5
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.5.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.6.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.5.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.6.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.5.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.6.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -148,7 +148,8 @@ Die Geräte-ID und die IDs und Instanzen beibehaltener Attribute bleiben beim Be
 
 - Für die Nachricht `{"raum":{"temperatur":21.5}}` auf `haus/kueche/status` wählst du Temperatur, das genannte Statusthema und den JSON-Pfad `raum.temperatur`. Bei einem reinen Zahlenwert bleibt der Pfad leer.
 - Für einen Schalter gibst du zum Beispiel `haus/licht/status` und `haus/licht/set` an. Standardmäßig sendet der Manager `ON` oder `OFF` ohne Retain. Die Messsteckdosen-Vorlage verwendet JSON. Erst die Rückmeldung ändert den angezeigten Zustand. Als Status sind auch true/false und 1/0 möglich.
-- Nach Verbindungsaufbau wartet das Gerät auf einen gültigen Wert für jedes konfigurierte Attribut. Verwende regelmäßig gesendete oder gespeicherte Statusmeldungen. Ohne neue Nachrichten bleibt der letzte Wert bei bestehender Verbindung sichtbar.
+- **Ein-Kanal-Schalter** mit einem einzigen Schaltattribut sind nach erfolgreichem Abonnement auch ohne erste Rückmeldung bedienbar. Nach 300 ms ohne Status meldet der Manager den letzten bestätigten Zustand aus `data/mqtt-switch-<ID>.json`, bei der ersten Einrichtung **Aus**. Eine echte Rückmeldung hat Vorrang. Beim Start geht kein Schaltbefehl an das Gerät. Angezeigte Erreichbarkeit bestätigt hier das Broker-Abonnement. Der physische Zustand kann bis zur ersten Rückmeldung abweichen.
+- Für alle anderen MQTT-Eingänge wartet der Manager auf einen gültigen Wert für jedes konfigurierte Attribut. Verwende regelmäßig gesendete oder gespeicherte Statusmeldungen. Ohne neue Nachrichten bleibt der letzte Wert bei bestehender Verbindung sichtbar.
 - Vermeide Rückkopplungen auch zwischen verschiedenen Geräten. Wildcards und die Namensräume `vhih/` und `homeassistant/` sind für Eingänge gesperrt. Der Broker darf keine weiteren Befehle aus den Statusthemen erzeugen.
 
 ### Zugangsdaten für den MQTT-Eingang
@@ -255,6 +256,7 @@ Der Manager verwendet das Geräteformat von Home Assistant MQTT Discovery nach d
 
 - Die Auswahl gilt je Gerät. Anmeldung und Status sind unabhängig von der Steuerfreigabe. Ein reines Anzeigegerät verarbeitet keine MQTT-Befehle, auch falls ein Client ein Bedienelement anzeigt.
 - Unterstützt sind JSON-Lichter, Schalter, Antriebe, Bewegung, Helligkeit, Temperatur, Luftfeuchte, Batterie, Spannung, Leistung und Energie. Tastenereignisse, Drehregler und Identifikation werden nicht exportiert. Bei gemischten Geräten werden nur unterstützte Funktionen gemeldet. Die tatsächliche Darstellung der Komponenten ist vom homee-Core abhängig.
+- Für MQTT-Eingänge teilt der Manager die Erreichbarkeit über `vhih/<UID>/availability` und `vhih/<UID>/<ID>/availability` mit. Der Broker speichert beide Meldungen. Bei Verbindungsverlust meldet der Broker den Manager per MQTT Last Will als offline. Nach der Anmeldung und bei erneutem Verbinden sendet der Manager den aktuellen Zustand und wiederholt ihn nach zwei Sekunden.
 - Discovery wird dauerhaft unter `homeassistant/device/vhih_<UID>_<ID>/config` veröffentlicht. Status unter `vhih/<UID>/<ID>/state` ist nicht dauerhaft und wird bei Änderungen und regelmäßig erneut gesendet. Befehle gehen an `vhih/<UID>/<ID>/set`. UID und Geräte-ID müssen stabil bleiben. Der Manager verwendet einen eigenen Namensraum neben SHB.
 - Abwählen oder Wechsel der Anbindung löscht die betreffenden gespeicherten Discovery-Meldungen. Der alte Broker muss dafür erreichbar sein. Eine Abschaltung des Containers allein hebt die Freigabe nicht auf. Offline-Geräte senden keine neuen Werte. Der letzte Zustand kann in homee sichtbar bleiben.
 - **Ein Wechsel zwischen HiH und MQTT migriert keine homee-internen IDs oder Automationen.** Vorhandene HiH-Geräte bleiben in homee. Dieselben Geräte nicht zusätzlich über SHB, eine parallele Hue-Bridge oder MQTT freigeben, wenn Duplikate vermieden werden sollen.

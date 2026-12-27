@@ -26,6 +26,10 @@ export function discovery(row,c,uid,writable){
   const commandTopic=c?.[1]&&writable?base+'/set':null;
   const config={device:{identifiers:[id],name:node.name,manufacturer:'vHiH Manager',model:kind},
     origin:{name:'vHiH Manager'},state_topic:base+'/state',components};
+  if(kind==='mqtt'){
+    config.availability=[{topic:'vhih/'+uid+'/availability'},{topic:base+'/availability'}];
+    config.availability_mode='all';
+  }
   const state={},commands=[];
   if(c?.[1]){
     const modes=[];
