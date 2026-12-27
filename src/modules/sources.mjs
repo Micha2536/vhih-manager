@@ -1,3 +1,4 @@
+import {mqttTemplates} from './mqtt-profiles.mjs';
 import {templates,profiles,formats,words} from './modbus-profiles.mjs';
 import {macOf,validMotorId} from './motion-udp.mjs';
 import {localIp,dir,read} from '../storage.mjs';
@@ -62,24 +63,29 @@ export function normalize(module,input,previous){
   }else{
     out.port=integer(s.port,1,65535);
     const bus=module==='modbus';
-    const template=bus&&templates.find(t=>t.id===s.template);
+    const template=(bus?templates:mqttTemplates).find(t=>t.id===s.template);
+    if(s.template){check(template,'Unbekannte Gerätevorlage.');out.template=template.id}
+    if(s.profile!=null){
+      check(Number.isInteger(s.profile)&&Object.hasOwn(profiles,s.profile),'homee-Profil prüfen.');
+      out.profile=s.profile;
+    }
+    if(!bus&&s.base)out.base=topic(s.base);
     if(bus){
-      if(s.template){check(template,'Unbekannte Modbus-Vorlage.');out.template=template.id}
-      if(s.profile!=null){
-        check(Number.isInteger(s.profile)&&Object.hasOwn(profiles,s.profile),'homee-Profil prüfen.');
-        out.profile=s.profile;
-      }
       out.unit=integer(s.unit,0,255);
       out.interval=integer(s.interval,template?.minInterval||2,3600);
     }
-    const limit=bus?64:9;
+    const limit=64;
     check(Array.isArray(s.points)&&s.points.length&&s.points.length<=limit,'1 bis '+limit+' Attribute angeben.');
     const saved=previous?.points||[];
     let last=previous?.last||0;
     const instances={...previous?.instances};
+    // A replacement switch needs a new attribute ID, but the first switch
+    // must use instance zero for the homee and MQTT controls.
+    if(!bus&&!s.points.some(p=>p.type===1&&p.slot&&saved.some(old=>old.type===1&&old.slot===p.slot)))
+      delete instances[1];
     const used=new Set();
     out.points=s.points.map(p=>{
-      check(Number.isInteger(p.type)&&Object.hasOwn(bus?busTypes:measurements,p.type),'Ungültiger Attributtyp.');
+      check(Number.isInteger(p.type)&&Object.hasOwn(busTypes,p.type),'Ungültiger Attributtyp.');
       const old=saved.find(r=>r.slot===p.slot);
       check(!p.slot||old?.type===p.type,'Attributtyp bleibt fest. Neues Attribut anlegen.');
       const slot=old?.slot??++last;
@@ -88,25 +94,34 @@ export function normalize(module,input,previous){
       const instance=old?.instance??(instances[p.type]??0);
       instances[p.type]=Math.max(instances[p.type]||0,instance+1);
       const row={slot,instance,type:p.type,name:text(p.name,50)};
+      row.factor=bus?p.factor:p.factor??1;
+      check(Number.isFinite(row.factor)&&row.factor!==0&&Math.abs(row.factor)<=1e9,'Faktor prüfen.');
+      const [,unit,min,max]=busTypes[p.type];
+      if(p.code){
+        check(template&&template.points.some(r=>r.code===p.code),'Gerätevorlage prüfen.');
+        row.code=p.code;
+      }
+      row.unit=text(p.unit??unit,16,true);
+      row.min=p.min??min;row.max=p.max??max;row.step=p.step??([1,25,213].includes(p.type)?1:0.01);
+      row.offset=p.offset??0;
+      check([row.min,row.max,row.step,row.offset].every(v=>Number.isFinite(v)&&Math.abs(v)<=Number.MAX_SAFE_INTEGER)
+        &&row.min<row.max&&row.step>0&&row.step<=row.max-row.min,'Bereich und Schrittweite prüfen · '+row.name);
       if(bus){
         check(['holding','input'].includes(p.bank)&&typeof p.format==='string'&&Object.hasOwn(formats,p.format),'Registerformat prüfen.');
         row.address=integer(p.address,0,65536-words(p.format));
-        check(Number.isFinite(p.factor)&&p.factor!==0&&Math.abs(p.factor)<=1e9,'Faktor prüfen.');
-        const [,unit,min,max]=busTypes[p.type];
-        if(p.code){
-          check(template&&template.points.some(r=>r.code===p.code),'Registervorlage prüfen.');
-          row.code=p.code;
-        }
-        row.unit=text(p.unit??unit,16,true);
-        row.min=p.min??min;row.max=p.max??max;row.step=p.step??([1,25,213].includes(p.type)?1:0.01);
-        row.offset=p.offset??0;row.sma=p.sma===true;
-        check([row.min,row.max,row.step,row.offset].every(v=>Number.isFinite(v)&&Math.abs(v)<=Number.MAX_SAFE_INTEGER)
-          &&row.min<row.max&&row.step>0&&row.step<=row.max-row.min,'Bereich und Schrittweite prüfen · '+row.name);
-        Object.assign(row,{bank:p.bank,format:p.format,swap:p.swap===true,factor:p.factor});
+        Object.assign(row,{bank:p.bank,format:p.format,swap:p.swap===true,sma:p.sma===true});
       }else{
         row.topic=topic(p.topic);
         row.path=text(p.path||'',150,true);
-        if(p.type===1)row.command=topic(p.command);
+        check(!row.path||row.path.split('.').every(Boolean),'JSON-Pfad prüfen.');
+        if([1,25].includes(p.type)){
+          check(row.factor===1&&row.offset===0&&row.min===0&&row.max===1&&row.step===1,'Binärwerte benötigen den Bereich 0 bis 1.');
+        }
+        if(p.type===1){
+          row.command=topic(p.command);
+          row.on=text(p.on??'ON',512);row.off=text(p.off??'OFF',512);
+          check(row.on!==row.off,'Ein- und Ausschaltbefehl müssen verschieden sein.');
+        }
       }
       return row;
     });

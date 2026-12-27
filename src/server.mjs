@@ -1,7 +1,9 @@
 import {templates,profiles,formats} from './modules/modbus-profiles.mjs';
 import {normalize,busTypes} from './modules/sources.mjs';
 import {readBus} from './modules/modbus.mjs';
-let testingBus=false;
+import {mqttTemplates} from './modules/mqtt-profiles.mjs';
+import {previewInput} from './modules/mqtt-input.mjs';
+let testingBus=false,testingMqtt=false;
 import {veluxSetup} from './velux-setup.mjs';
 import {scanVelux,startPair,finishPair} from './modules/velux.mjs';
 import {motionSetup} from './motion-setup.mjs';
@@ -92,6 +94,7 @@ async function api(req,res){
   if(req.method==='GET' && path==='/api/config')return json(publicConfig());
   if(req.headers['x-hue-panel']!=='1'||(req.headers['sec-fetch-site']||'same-origin')!=='same-origin')
     return error('Anfrage abgelehnt',403);
+  if(req.method==='GET'&&path==='/api/mqtt/profiles')return json({templates:mqttTemplates,profiles,types:busTypes});
   if(req.method==='GET'&&path==='/api/modbus/profiles')return json({templates,profiles,formats,types:busTypes});
   if(req.method==='GET' && path==='/api/shelly/search'){
     searching??=search().finally(()=>{searching=null});
@@ -112,15 +115,25 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
   let raw='';
   req.setEncoding('utf8');
-  for await(const part of req){raw+=part;if(raw.length>32768)return error('Anfrage zu groß',413)}
+  const limit=['/api/mqtt/test','/api/modules'].includes(path)?196608:32768;
+  for await(const part of req){raw+=part;if(raw.length>limit)return error('Anfrage zu groß',413)}
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if(path==='/api/mqtt/test'){
+    if(testingMqtt)return error('Es läuft schon ein MQTT-Test.',409);
+    let source;
+    try{source=normalize('mqtt',input)}catch(e){return error(e.message)}
+    testingMqtt=true;
+    try{return json(await previewInput(source))}
+    catch(e){return error(e.message,502)}
+    finally{testingMqtt=false}
+  }
   if(path==='/api/modbus/test'){
     if(testingBus)return error('Es läuft schon ein Registertest.',409);
     let source;

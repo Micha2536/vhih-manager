@@ -1,5 +1,5 @@
 // Read-only register definitions from SHB ModbusProfileRegistry.
-export const profiles={0:'Ohne Profil',16:'Schalter',21:'Binäreingang',32:'Energiezähler',38:'Energiemanager',
+export const profiles={0:'Ohne Profil',13:'Messsteckdose',16:'Schalter',18:'Doppelschalter',21:'Binäreingang',32:'Energiezähler',38:'Energiemanager',
   39:'Füllstand',3001:'Temperatur und Luftfeuchte',3009:'Temperatur',3010:'Luftfeuchte',4011:'Bewegungsmelder'};
 export const formats={u16:'UInt16',i16:'Int16',u32:'UInt32',i32:'Int32',float:'Float32',u64:'UInt64',i64:'Int64',f64:'Float64'};
 export const words=format=>format.endsWith('16')?1:format.endsWith('64')?4:2;

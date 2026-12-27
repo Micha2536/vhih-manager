@@ -226,7 +226,7 @@
       const changedTarget=payload.module==='motionblinds'
         ?payload.source.host!==editing.source.host||payload.source.mac!==editing.source.mac
         :JSON.stringify(payload.source)!==JSON.stringify(editing.source);
-      if(editing.source&&payload.module!=='modbus'&&changedTarget){
+      if(editing.source&&!['modbus','mqtt'].includes(payload.module)&&changedTarget){
         warnings.push('Die Geräte-ID bleibt bestehen. Geänderte Ziele gelten auch für bisherige Befehle. Bitte Zuordnung und Automationen prüfen.');
       }
       if(editing.ip){
@@ -306,7 +306,7 @@
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
         if(m.id==='demo_default')badge.dataset.virtual='1';
-        if(m.id==='modbus')info.append(el('small','Unit '+device.source.unit+' · Profil '+(device.source.profile??'automatisch')+' · '+device.source.points.length+' Attribute'));
+        if(['modbus','mqtt'].includes(m.id))info.append(el('small',(m.id==='modbus'?'Unit '+device.source.unit:'Port '+device.source.port)+' · Profil '+(device.source.profile??'automatisch')+' · '+device.source.points.length+' Attribute'));
         info.append(badge);
         const toggle=button(device.enabled?'Pausieren':'Aktivieren',async()=>{
           const rev=config.revision;

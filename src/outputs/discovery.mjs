@@ -7,7 +7,7 @@ const sensors={
   267:['Leistung','power','W'],4:['Energie','energy','Wh']
 };
 function sensor(kind,a){
-  if(kind!=='modbus')return sensors[a.type];
+  if(kind!=='modbus'&&(kind!=='mqtt'||a.type===1))return sensors[a.type];
   const classes={W:'power',kW:'power',Wh:'energy',kWh:'energy',A:'current',V:'voltage',Hz:'frequency','°C':'temperature'};
   const cls=a.unit==='%'?({7:'humidity',8:'battery',273:'battery'})[a.type]:Object.hasOwn(classes,a.unit)?classes[a.unit]:undefined;
   return [a.name,a.type===25?'motion':cls,a.unit||undefined];

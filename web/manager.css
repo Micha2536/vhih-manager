@@ -125,10 +125,10 @@
 .integration h2:after{content:' ›';color:var(--purple)}
 #allModules{margin-bottom:14px}
 #moduleHeading:focus{outline:none}
-#deviceEditor[data-module=modbus]{width:min(800px,95vw);max-height:92dvh}
-#deviceEditor[data-module=modbus] #newDevice{grid-template-columns:repeat(2,minmax(0,1fr))}
-#deviceEditor[data-module=modbus] #newDevice>*{grid-column:1/-1;min-width:0}
-#deviceEditor[data-module=modbus] #newDevice>label:nth-child(-n+3){grid-column:auto}
+#deviceEditor:is([data-module=modbus],[data-module=mqtt]){width:min(800px,95vw);max-height:92dvh}
+#deviceEditor:is([data-module=modbus],[data-module=mqtt]) #newDevice{grid-template-columns:repeat(2,minmax(0,1fr))}
+#deviceEditor:is([data-module=modbus],[data-module=mqtt]) #newDevice>*{grid-column:1/-1;min-width:0}
+#deviceEditor:is([data-module=modbus],[data-module=mqtt]) #newDevice>label:nth-child(-n+3){grid-column:auto}
 .busSetup,.busFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .busSetup label:nth-child(-n+2),.busFields label:nth-child(-n+2){grid-column:span 2}
 .busActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:15px 0 8px}
@@ -152,11 +152,18 @@
 .busFields small:empty{display:none}
 #sourceFields [role=status]:not(:empty){font-weight:600;color:#4232b2}
 @media(max-width:620px){
-#deviceEditor[data-module=modbus]{padding:16px}
-#deviceEditor[data-module=modbus] #newDevice>label:nth-child(-n+3){grid-column:1/-1}
+#deviceEditor:is([data-module=modbus],[data-module=mqtt]){padding:16px}
+#deviceEditor:is([data-module=modbus],[data-module=mqtt]) #newDevice>label:nth-child(-n+3){grid-column:1/-1}
 .busSetup,.busFields{grid-template-columns:repeat(2,minmax(0,1fr))}
 .busRow{padding:0 8px;gap:5px}
 .busList:has(details[open]){max-height:none}
 .busFields{margin-left:-26px}
 }
 .busRow>input[type=checkbox]:before{display:none}
+
+#deviceEditor[data-module=mqtt] .busSetup label:nth-child(n+3){grid-column:span 2}
+.busSetup .wide,.busFields .wide{grid-column:1/-1!important}
+.busFields .half{grid-column:span 2}
+.busRow summary span{min-width:0}
+.busRow summary b{max-width:45%;text-align:right}
+.busRow summary b.invalid{color:#a44920}

@@ -84,6 +84,12 @@ test('Panel ohne Kopplung, Login, Zugriffsschutz und Neustart',{timeout:15000},a
   assert.equal((await control(headers)).status,403);
   const protectedHeaders={...headers,'X-Hue-Panel':'1'};
   assert.equal((await fetch(url+'/api/modbus/profiles',{headers})).status,403);
+  assert.equal((await fetch(url+'/api/mqtt/profiles',{headers})).status,403);
+  const mqtt=await (await fetch(url+'/api/mqtt/profiles',{headers:protectedHeaders})).json();
+  assert.equal(mqtt.templates.length,8);
+  const mqttTest=await fetch(url+'/api/mqtt/test',{method:'POST',headers:{...protectedHeaders,'Content-Type':'application/json'},
+    body:JSON.stringify({host:'example.org'})});
+  assert.equal(mqttTest.status,400);
   const catalog=await (await fetch(url+'/api/modbus/profiles',{headers:protectedHeaders})).json();
   assert.equal(catalog.templates.length,5);
   const probe=await fetch(url+'/api/modbus/test',{method:'POST',headers:{...protectedHeaders,'Content-Type':'application/json'},

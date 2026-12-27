@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.4
+# vHiH Manager · Alpha 7.5
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-73).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-74).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.3
+## Update von Alpha 1 bis 7.4
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.4.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.5.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.4.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.5.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.4.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.5.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -136,10 +136,18 @@ Die Geräte-ID und die IDs und Instanzen beibehaltener Attribute bleiben beim Be
 
 ### MQTT-Eingang
 
-Der MQTT-Eingang unterstützt 1 bis 9 Attribute pro Gerät und abonniert konkrete Themen auf deinem lokalen Broker. Das ist unabhängig von der Ausgabe über **Anbindung → MQTT Discovery**. Die Ausgabe kann zum Beispiel über HiH erfolgen.
+Über **Module → ＋ MQTT-Eingang anlegen** kannst du bis zu 64 Attribute in einem Gerät zusammenfassen. Die Übergabe an homee wählst du unabhängig vom Eingangsbroker über HiH oder MQTT Discovery.
+
+1. Wähle **Eigene Themen** oder eine der acht Beispielvorlagen. Zur Auswahl stehen Raumklima (JSON), Zigbee2MQTT (Raumklima, Bewegung oder Messsteckdose), Energiezähler (JSON), Tasmota-Energie und Schalter mit einem oder zwei Kanälen.
+2. Trage die lokale Broker-IP und den Port ein. Passe das Basisthema an. Die vorgegebenen Status- und Befehlsthemen folgen der Änderung. Einzeln geänderte Themen bleiben bestehen.
+3. Wähle dein homee-Profil und öffne die benötigten Attribute. Prüfe Statusthema, JSON-Pfad, Einheit, Faktor, Offset und Messbereich. Für Schalter sind Befehlsthema und Nachricht für Ein und Aus frei einstellbar. Verwende nur Gerätebefehle, keine Zugangsdaten.
+4. **Werte testen** wartet bis zu acht Sekunden auf gespeicherte oder neu eintreffende Statusmeldungen. Der Test löst keine Schaltbefehle aus. Bei selten sendenden Geräten löse während des Tests eine Statusmeldung aus.
+5. Wähle nicht benötigte Attribute ab und speichere. Ein Typwechsel erzeugt eine neue Attribut-ID. Beim Bearbeiten bleiben die IDs und Instanzen der übrigen Attribute erhalten.
+
+![MQTT-Eingang mit einer beispielhaften Zigbee2MQTT-Messsteckdose](docs/mqtt-input.png)
 
 - Für die Nachricht `{"raum":{"temperatur":21.5}}` auf `haus/kueche/status` wählst du Temperatur, das genannte Statusthema und den JSON-Pfad `raum.temperatur`. Bei einem reinen Zahlenwert bleibt der Pfad leer.
-- Für einen Schalter gibst du zum Beispiel `haus/licht/status` und `haus/licht/set` an. Der Manager sendet `ON` oder `OFF` ohne Retain. Erst die Rückmeldung ändert den angezeigten Zustand. Als Status sind auch true/false und 1/0 möglich.
+- Für einen Schalter gibst du zum Beispiel `haus/licht/status` und `haus/licht/set` an. Standardmäßig sendet der Manager `ON` oder `OFF` ohne Retain. Die Messsteckdosen-Vorlage verwendet JSON. Erst die Rückmeldung ändert den angezeigten Zustand. Als Status sind auch true/false und 1/0 möglich.
 - Nach Verbindungsaufbau wartet das Gerät auf einen gültigen Wert für jedes konfigurierte Attribut. Verwende regelmäßig gesendete oder gespeicherte Statusmeldungen. Ohne neue Nachrichten bleibt der letzte Wert bei bestehender Verbindung sichtbar.
 - Vermeide Rückkopplungen auch zwischen verschiedenen Geräten. Wildcards und die Namensräume `vhih/` und `homeassistant/` sind für Eingänge gesperrt. Der Broker darf keine weiteren Befehle aus den Statusthemen erzeugen.
 
