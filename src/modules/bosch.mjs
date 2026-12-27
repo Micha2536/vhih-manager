@@ -1,3 +1,5 @@
+import {boschType} from '../../web/bosch-profiles.js';
+import {profilesFor} from './bosch-fields.mjs';
 import {poll} from './sources.mjs';
 import {snapshot,request,BoschError} from './bosch-client.mjs';
 
@@ -7,13 +9,13 @@ const descriptors=new Map(Object.entries({
   'HumidityLevel.humidity':['Luftfeuchte',7,'%',0,100],
   'AirQualityLevel.humidity':['Luftfeuchte',7,'%',0,100],
   'AirQualityLevel.purity':['Luftreinheit',65,'%',0,100],
-  'ValveTappet.position':['Ventilöffnung',17,'%',0,100],
+  'ValveTappet.position':['Ventilöffnung',18,'%',0,100],
   'RoomClimateControl.setpointTemperature':['Solltemperatur',6,'°C',5,30,'setpoint'],
   'PowerSwitch.switchState':['Schalter',1,'',0,1,'switch'],
   'BinarySwitch.on':['Schalter',1,'',0,1,'bool'],
   'PowerMeter.powerConsumption':['Leistung',3,'W',-1000000,1000000],
   'PowerMeter.energyConsumption':['Energie',4,'kWh',0,1e10],
-  'ShutterContact.value':['Tür / Fenster',10,'',0,1,'contact'],
+  'ShutterContact.value':['Tür / Fenster',14,'',0,1,'contact'],
   'MultiLevelSwitch.level':['Helligkeit',2,'%',0,100],
   'ShutterControl.level':['Position',15,'%',0,100,'fraction']
 }));
@@ -56,7 +58,7 @@ function fields(device,grouped){
       const [title,type,unit,min,max,format]=descriptors.get(code)||
         [titles.get(key)||code,45,'text',0,1,'text'];
       const point={device:device.id,service:s.id,key,type,unit,min,max,format,
-        name:(title+(grouped?' · '+device.name:'')).slice(0,80),step:type===6?0.5:[1,10,45].includes(type)?1:0.01};
+        name:(title+(grouped?' · '+device.name:'')).slice(0,80),step:type===6?0.5:[1,14,45].includes(type)?1:0.01};
       if(['setpoint','switch','bool'].includes(format)&&reading(point,value)!==undefined&&
         /^[\w-]+$/.test(s.state['@type']||'')&&/^[\w:-][\w:.-]*$/.test(device.id)){
         point.writable=true;
@@ -82,7 +84,7 @@ export function inventory(host,{devices,services,rooms=[]},registered=new Map())
     const room=rooms.find(r=>r.id===d.roomId)?.name||'';
     const group=[d,...all.filter(m=>members.get(m)===d).sort((a,b)=>a.id.localeCompare(b.id))];
     const points=group.flatMap(m=>fields(m,m!==d));
-    const rank=p=>[5,6,7,17,1,10].indexOf(p.type)>>>0;
+    const rank=p=>[5,6,7,18,1,14].indexOf(p.type)>>>0;
     points.sort((a,b)=>rank(a)-rank(b));
     if(!points.length)points.push({device:d.id,type:45,format:'text',name:'Gerätestatus',unit:'text',min:0,max:1});
     const counts=new Map();
@@ -90,12 +92,10 @@ export function inventory(host,{devices,services,rooms=[]},registered=new Map())
       p.instance=counts.get(p.type)||0;
       counts.set(p.type,p.instance+1);
     }
-    const has=t=>counts.has(t);
-    const profile=has(6)?(has(7)?3004:has(17)?3006:3003):has(1)?(has(3)?13:16):
-      has(5)?(has(7)?3001:3009):has(7)?3010:has(10)?21:0;
-    const source={host,id:d.id,roomId:d.roomId,room,profile,points,
+    const source={host,id:d.id,roomId:d.roomId,room,points,
       members:group.map(m=>({id:m.id,name:m.name,model:m.deviceModel})),
       services:[...new Set(group.flatMap(m=>m.services.map(s=>s.id)))]};
+    source.profile=profilesFor({source})[0].id;
     return {name:(room&&climate(d)?'Raumklima '+room:d.name).slice(0,60),online:available(d),source};
   });
 }
@@ -122,8 +122,8 @@ export function refresh(ctx,data){
   source.points.forEach((p,i)=>{
     const {value}=lookup(source,p,data);
     if(value===undefined)missing.push(i);
-    else if(p.format==='text')ctx.emit(p.type,0,p.instance,0,value);
-    else ctx.emit(p.type,value,p.instance);
+    else if(p.format==='text')ctx.emit(boschType(p),0,p.instance,0,value);
+    else ctx.emit(boschType(p),value,p.instance);
   });
   ctx.markStale(missing);
   const primary=data.devices.find(d=>d.id===source.id);
@@ -144,8 +144,8 @@ export function command(source,attribute,value,data){
 }
 export default {
   id:'bosch',
-  discover:devices=>devices.map(device=>({device,profile:device.source.profile,
-    attributes:device.source.points.map((p,i)=>({...p,aid:20000000+device.id*1000+i+1}))})),
+  discover:devices=>devices.map(device=>({device,profile:device.hihProfile??profilesFor(device)[0].id,
+    attributes:device.source.points.map((p,i)=>({...p,type:boschType(p),aid:20000000+device.id*1000+i+1}))})),
   start:ctx=>poll(ctx,30,async()=>refresh(ctx,await load(ctx.device.source.host))),
   async handleCommand(ctx){
     const {source}=ctx.device;

@@ -180,3 +180,6 @@
 [data-module=bosch] #sourceFields>strong{display:block}
 .dev .boschMore summary{border-top:1px solid var(--border);min-height:44px;font-size:14px;color:var(--purple);font-weight:600}
 .dev .boschMore:not([open]) summary:after{transform:none}
+#sourceFields .boschProfile{display:block;margin:14px 0;min-width:0}
+#newDevice .boschProfile select{font-size:14px;text-overflow:ellipsis}
+#sourceFields .boschProfile small{color:#985414}

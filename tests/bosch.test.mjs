@@ -50,13 +50,13 @@ test('Bosch · Raumregelung, getrennte Ventile, Fremdgeräte und Status ohne Die
   data.services.reverse();
   refresh(ctx,data);
   assert.equal(ctx.ok,true);
-  assert.deepEqual(emitted.filter(([type])=>type===17),[[17,20,0],[17,70,1]]);
+  assert.deepEqual(emitted.filter(([type])=>type===18),[[18,20,0],[18,70,1]]);
   assert.ok(emitted.some(a=>a[4]==='Manuell'));
   const attr={type:6,instance:0};
   assert.deepEqual(command(source,attr,21.5,data),{resource:'devices/climate/services/RoomClimateControl/state',
     body:{'@type':'climateControlState',setpointTemperature:'21.5'}});
   for(const n of [4,31,20.25,NaN])assert.throws(()=>command(source,attr,n,data));
-  assert.throws(()=>command(source,{type:17,instance:1},10,data));
+  assert.throws(()=>command(source,{type:18,instance:1},10,data));
   data.devices[0].roomId='other';
   refresh(ctx,data);
   assert.equal(ctx.ok,false);
@@ -231,4 +231,35 @@ test('Bosch · 35 lokale Werte, stabile HiH-IDs, Auswahl, Live-Filter und unver�
   assert.deepEqual(row.node.attributes,node.attributes);
   assert.equal(row.node.attributes[2].editable,1);
   assert.deepEqual([...model(changeDevice(custom,{action:'edit',module:'bosch',name:device.name,id:device.id,hihSlots:null})).entries[0].hihFields],expected);
+});
+
+test('Bosch · passende Node-Profile je Gerät, erneute Prüfung beim Bearbeiten und stabile IDs',async()=>{
+  const {matchingProfiles}=await import('../web/bosch-profiles.js');
+  const ids=types=>matchingProfiles(types).map(p=>p.id);
+  assert.deepEqual(ids([5,6,7]),[3003,3006]);
+  assert.deepEqual(ids([5,6,7,18]),[3006,3003]);
+  assert.deepEqual(ids([5,7]),[3001,3009,3010]);
+  assert.deepEqual(ids([14]),[2000]);
+  const setup=boschSetup({snapshot:async()=>sample()});
+  const result=await setup.search({host},{});
+  const add=profile=>setup.prepare({},{scan:result.token,devices:[
+    {...result.devices[0],hihProfile:profile},{...result.devices[1],hihProfile:10}]});
+  for(const id of [3004,16,'3003',-1])assert.throws(()=>add(id),/Node-Profil/);
+  const cfg=JSON.parse(JSON.stringify(add(3003)));
+  const nodes=c=>combine(null,c,()=>{},{record(){}}).model.entries.map(r=>r.node);
+  const [before,plug]=nodes(cfg);
+  assert.equal(plug.profile,10);
+  assert.equal(before.profile,3003);
+  const edit=fields=>changeDevice(cfg,{action:'edit',module:'bosch',id:before.id,name:before.name,...fields});
+  assert.throws(()=>edit({hihSlots:[0],hihProfile:3006}),/Node-Profil/);
+  const [after]=nodes(edit({hihProfile:3006}));
+  assert.equal(after.id,before.id);
+  assert.equal(after.profile,3006);
+  assert.deepEqual(after.attributes,before.attributes);
+  const old=edit({hihProfile:null});
+  old.devices[0].source.profile=3004;
+  for(const p of old.devices[0].source.points)if(p.type===18)p.type=17;
+  assert.equal(nodes(old)[0].profile,3006);
+  assert.deepEqual(nodes(old)[0].attributes,before.attributes);
+  assert.equal(nodes(edit({hihSlots:[0,1,2],hihProfile:null}))[0].profile,3003);
 });

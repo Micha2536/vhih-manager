@@ -1,4 +1,4 @@
-import {recommendedSlots} from './modules/bosch-fields.mjs';
+import {recommendedSlots,profilesFor} from './modules/bosch-fields.mjs';
 import {sources,normalize} from './modules/sources.mjs';
 import {channelsOf,meterInstances} from './modules/shelly/channels.mjs';
 import {usesMqtt} from './outputs/routing.mjs';
@@ -93,6 +93,12 @@ export function changeDevice(cfg,input){
           device.hihSlots=[...slots].sort((a,b)=>a-b);
         }
       }
+      if(input.hihProfile!==undefined){
+        if(input.hihProfile===null)delete device.hihProfile;
+        else device.hihProfile=input.hihProfile;
+      }
+      if(device.hihProfile!==undefined&&!profilesFor(device).some(p=>p.id===device.hihProfile))
+        throw Error('Das Node-Profil passt nicht zu den ausgewählten HiH-Attributen.');
       if(!source.points.some(p=>p.type===1&&p.writable))input={...input,write:false};
     }
     if(sources.some(m=>m.id===module)){

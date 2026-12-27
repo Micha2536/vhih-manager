@@ -1,3 +1,8 @@
+import {boschType,matchingProfiles} from '../../web/bosch-profiles.js';
+
+export function profilesFor(device){
+  return matchingProfiles(selectedSlots(device).map(i=>boschType(device.source.points[i])));
+}
 // Slots refer to the original, persisted point order. Never compact this array:
 // the slot determines the attribute ID and the original instance is kept.
 export function recommendedSlots(source){

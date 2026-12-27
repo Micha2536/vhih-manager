@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {BoschError,credentials,inspect,pair,snapshot,approveApi} from './modules/bosch-client.mjs';
+import {boschType} from '../web/bosch-profiles.js';
 import {recommendedSlots} from './modules/bosch-fields.mjs';
 import {inventory} from './modules/bosch.mjs';
 import {changeDevice} from './catalog.mjs';
@@ -49,7 +50,7 @@ export function boschSetup(api={credentials,inspect,pair,snapshot,approveApi}){
       const rows=inventory(host,await api.snapshot(host),known);
       scan={token:randomUUID(),rows,until:Date.now()+600000};
       return {token:scan.token,devices:rows.map(({source,name,online})=>({
-        id:source.id,name,room:source.room,online,services:source.services,members:source.members.map(m=>m.name),
+        id:source.id,name,types:recommendedSlots(source).map(i=>boschType(source.points[i])),room:source.room,online,services:source.services,members:source.members.map(m=>m.name),
         known:source.members.some(m=>known.has(m.id)),fields:recommendedSlots(source).map(i=>source.points[i].name),
         writable:source.points.some(p=>p.writable),switchable:source.points.some(p=>p.writable&&p.type===1)
       }))};
@@ -61,7 +62,7 @@ export function boschSetup(api={credentials,inspect,pair,snapshot,approveApi}){
       for(const item of input.devices){
         const row=scan.rows.find(r=>r.source.id===item.id);
         if(!row||row.source.points.length>999)throw Error('Bosch-Gerät oder Attributanzahl ungültig.');
-        next=changeDevice(next,{action:'add',module:'bosch',source:row.source,name:item.name,
+        next=changeDevice(next,{action:'add',module:'bosch',source:row.source,name:item.name,hihProfile:item.hihProfile,
           route:input.route,write:input.write});
       }
       return {...next,revision:(config.revision||0)+1};

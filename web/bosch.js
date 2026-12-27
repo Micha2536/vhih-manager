@@ -1,11 +1,31 @@
-'use strict';
-function boschEditor(root,source,changed,editing){
+import {boschType,matchingProfiles} from './bosch-profiles.js';
+
+window.boschEditor=function boschEditor(root,source,changed,editing){
   const make=(tag,label='',cls='')=>{
     const el=document.createElement(tag);
     el.textContent=label;el.className=cls;
     return el;
   };
+  function profileField(name){
+    const label=make('label','homee-Node-Profil','boschProfile');
+    const select=make('select'),note=make('small');
+    select.setAttribute('aria-label','Node-Profil für '+name);
+    label.append(select,note);
+    const update=(types,previous=select.value)=>{
+      const choices=matchingProfiles(types);
+      const title=p=>p.name+' · '+p.id;
+      select.replaceChildren(new Option('Automatisch · '+title(choices[0]),''),
+        ...choices.map(p=>new Option(title(p),String(p.id))));
+      const valid=choices.some(p=>String(p.id)===String(previous));
+      select.value=valid?String(previous):'';
+      note.textContent=previous!==''&&!valid?'Auswahl passt nicht mehr. Automatisches Profil aktiv.':
+        choices[0].id===0?'Für diese Attribute ist kein passendes Profil bekannt.':'';
+      note.hidden=!note.textContent;
+    };
+    return {label,update,value:()=>select.value===''?null:Number(select.value)};
+  }
   if(source){
+    const profile=profileField(editing.name);
     root.append(make('strong',source.room||'Bosch Smart Home'),
       make('small',source.host+' · '+source.members.map(m=>m.name).join(' · ')));
     const defaults=editing.recommended||source.points.map((_,i)=>i);
@@ -14,23 +34,28 @@ function boschEditor(root,source,changed,editing){
     const reset=make('button','Empfohlene Auswahl');
     reset.type='button';
     const slots=()=>boxes.flatMap((box,i)=>box.checked?[i]:[]);
-    const update=()=>{count.textContent='HiH · '+slots().length+' von '+boxes.length+' Attributen'};
+    const update=(initial=false)=>{
+      const selected=slots();
+      count.textContent='HiH · '+selected.length+' von '+boxes.length+' Attributen';
+      profile.update(selected.map(i=>boschType(source.points[i])),initial===true?editing.hihProfile??'':undefined);
+    };
     const boxes=source.points.map((p,i)=>{
       const label=make('label','','motorChoice'),box=make('input'),info=make('span',p.name);
       box.type='checkbox';box.checked=chosen.has(i);box.onchange=update;
-      info.append(make('small','Typ '+p.type+' · Instanz '+(p.instance||0)+(p.writable?' · steuerbar':'')));
+      info.append(make('small','Typ '+boschType(p)+' · Instanz '+(p.instance||0)+(p.writable?' · steuerbar':'')));
       label.append(box,info);list.append(label);
       return box;
     });
     reset.onclick=()=>{boxes.forEach((b,i)=>b.checked=defaults.includes(i));update()};
-    update();
-    root.append(count,make('small','Nur markierte Werte werden über HiH veröffentlicht. Im Panel bleiben alle verfügbar. MQTT bleibt unverändert.'),list,reset);
+    update(true);
+    root.append(profile.label,count,make('small','Nur markierte Werte werden über HiH veröffentlicht. Im Panel bleiben alle verfügbar. MQTT bleibt unverändert.'),list,reset);
     return {get:()=>source,writable:()=>source.points.some(p=>p.type===1&&p.writable),
       prepare(payload,warnings){
         const selected=slots();
         if(!selected.length){$('formError').textContent='Mindestens ein HiH-Attribut auswählen.';return false}
         if(payload.route==='hih'&&[...chosen].some(i=>!selected.includes(i)))
           warnings.push('Abgewählte HiH-Attribute sind für homee und bestehende Automationen nicht mehr verfügbar.');
+        payload.hihProfile=profile.value();
         payload.hihSlots=JSON.stringify(selected)===JSON.stringify(defaults)?null:selected;
         return true;
       }};
@@ -88,9 +113,15 @@ function boschEditor(root,source,changed,editing){
     line.append(box,info);
     const details=make('details');
     details.append(make('summary','Geräte und Dienste'),make('small',d.members.join(' · ')),make('small',d.services.join(' · ')));
-    box.onchange=()=>{name.hidden=!box.checked;name.required=box.checked;refresh()};
-    row.append(line,details,name);list.append(row);
-    rows.push({row,box,name,d});
+    const profile=profileField(d.name);
+    profile.label.hidden=true;
+    box.onchange=()=>{
+      name.hidden=profile.label.hidden=!box.checked;
+      if(box.checked)profile.update(d.types||[]);
+      name.required=box.checked;refresh();
+    };
+    row.append(line,details,name,profile.label);list.append(row);
+    rows.push({row,box,name,d,profile});
   }
   function confirmController(result){
     challenge=result.challenge;
@@ -145,7 +176,7 @@ function boschEditor(root,source,changed,editing){
     writable:()=>selected().some(r=>r.d.switchable),
     prepare(payload){
       if(!token||!selected().length)return false;
-      payload.scan=token;payload.devices=selected().map(r=>({id:r.d.id,name:r.name.value.trim()}));
+      payload.scan=token;payload.devices=selected().map(r=>({id:r.d.id,name:r.name.value.trim(),hihProfile:r.profile.value()}));
       return true;
     }};
 }

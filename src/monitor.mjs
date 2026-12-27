@@ -98,7 +98,7 @@ export function createMonitor(mode='hih',route=()=>mode) {
         attrs:node.attributes.map(a=>({id:a.id,name:a.name,type:a.type,unit:a.unit,instance:a.instance,
           ...(hihFields?{hih:hihFields.has(a.id)}:{}),
           ...(['bosch','modbus','mqtt'].includes(kind)?{display:stale?.has(a.id)?'Kein aktueller Wert':
-            kind==='bosch'&&a.unit==='text'?a.data:kind==='bosch'&&a.type===10?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
+            kind==='bosch'&&a.unit==='text'?a.data:kind==='bosch'&&a.type===14?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
           value:a.current_value,target:a.target_value,editable:a.editable,min:a.minimum,max:a.maximum}))});
     }
     const result={mode,broker,started,now:Date.now(),uptime:Math.floor(process.uptime()),lastHue,hue,
