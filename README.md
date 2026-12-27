@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.10
+# vHiH Manager · Alpha 7.11
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-79).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-710).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.9
+## Update von Alpha 1 bis 7.10
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.10.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.11.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.10.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.11.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.10.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.11.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -126,6 +126,8 @@ Die Suche listet alle von der lokalen Schnittstelle zurückgegebenen Geräte. Di
 - **Panel und HiH** unterstützen die Solltemperatur der Raumregelung von 5 bis 30 °C in Schritten von 0,5 °C sowie Ein/Aus für unterstützte Schalter. Der Manager fragt alle 30 Sekunden und nach Befehlen erneut ab.
 - **MQTT Discovery** meldet Messwerte und Zustände. Nur Ein/Aus lässt sich für MQTT-Befehle freigeben. Die Anzeige hängt von den unterstützten Komponenten des Empfängers ab.
 - **Weitere Geräte** melden einfache Zustände, soweit verfügbar. Ohne auswertbare Dienste erscheint nur der Gerätestatus. Komplexe Daten, Ereignisfolgen und weitere Steuerbefehle sind noch nicht umgesetzt. Die Tests verwenden einen simulierten Controller.
+
+**HiH-Attribute auswählen** · Unter **Geräte → Bearbeiten** kannst du pro Bosch-Gerät die HiH-Auswahl ändern. Bei Raumklima werden standardmäßig eine Isttemperatur, die Solltemperatur, eine Luftfeuchte, der Betriebsmodus und alle Ventilöffnungen übernommen, sofern vorhanden. Die Raumregelung hat Vorrang vor den Einzelthermostaten. Unter **Weitere Bosch-Werte** bleiben technische Details lokal sichtbar. Der Filter gilt auch für bereits angelegte Geräte und für Live-Meldungen. Beim Update können bisher verwendete Zusatzwerte in homee entfallen. Prüfe deine Automationen und wähle benötigte Werte wieder aus. Die IDs und Instanzen bleiben erhalten. Geräte mit ausschließlich unbekannten Feldern behalten zunächst alle Werte. MQTT Discovery überträgt weiterhin den bisherigen Umfang.
 
 Die Kopplung speichert Zertifikat, privaten Schlüssel und Fingerabdrücke in `data/bosch-IP.json`. Das Systempasswort wird nicht gespeichert. Sichere das Datenverzeichnis vertraulich. Bei ausgewählter Weiterleitung erhält homee oder der MQTT-Broker die Gerätedaten außerhalb der Bosch-Umgebung. Die [Bosch-API und ihre Nutzungsbedingungen](https://github.com/BoschSmartHome/bosch-shc-api-docs#terms-and-conditions) sehen private, nicht kommerzielle Nutzung vor.
 

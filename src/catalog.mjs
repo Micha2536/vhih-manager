@@ -1,3 +1,4 @@
+import {recommendedSlots} from './modules/bosch-fields.mjs';
 import {sources,normalize} from './modules/sources.mjs';
 import {channelsOf,meterInstances} from './modules/shelly/channels.mjs';
 import {usesMqtt} from './outputs/routing.mjs';
@@ -17,7 +18,8 @@ export const runnable=cfg=>useHue(cfg)||Boolean(cfg.devices?.some(d=>d.enabled))
 export function publicModules(cfg){
   return {
     alias:cfg.alias||'HUEBRIDGE',revision:cfg.revision||0,
-    modules:catalog.map(m=>({...m,devices:(cfg.devices||[]).filter(d=>d.module===m.id)})),
+    modules:catalog.map(m=>({...m,devices:(cfg.devices||[]).filter(d=>d.module===m.id)
+      .map(d=>d.module==='bosch'?{...d,recommended:recommendedSlots(d.source)}:d)})),
     hueEnabled:cfg.hueEnabled!==false
   };
 }
@@ -80,6 +82,17 @@ export function changeDevice(cfg,input){
       if(devices.some(d=>d!==device&&d.module==='bosch'&&d.source.host===source.host&&
         d.source.members.some(m=>source.members.some(n=>n.id===m.id))))throw Error('Bosch-Gerät bereits im Bestand.');
       device.source=source;
+      if(edit&&input.hihSlots!==undefined){
+        const slots=input.hihSlots;
+        if(slots===null)delete device.hihSlots;
+        else{
+          if(!Array.isArray(slots)||!slots.length||slots.length>source.points.length||
+            new Set(slots).size!==slots.length||
+            slots.some(i=>!Number.isInteger(i)||i<0||i>=source.points.length))
+            throw Error('Mindestens ein gültiges Bosch-Attribut für HiH auswählen.');
+          device.hihSlots=[...slots].sort((a,b)=>a-b);
+        }
+      }
       if(!source.points.some(p=>p.type===1&&p.writable))input={...input,write:false};
     }
     if(sources.some(m=>m.id===module)){

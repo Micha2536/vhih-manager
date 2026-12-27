@@ -1,5 +1,5 @@
 'use strict';
-function boschEditor(root,source,changed){
+function boschEditor(root,source,changed,editing){
   const make=(tag,label='',cls='')=>{
     const el=document.createElement(tag);
     el.textContent=label;el.className=cls;
@@ -7,9 +7,34 @@ function boschEditor(root,source,changed){
   };
   if(source){
     root.append(make('strong',source.room||'Bosch Smart Home'),
-      make('small',source.host+' · '+source.members.map(m=>m.name).join(' · ')),
-      make('small',source.points.map(p=>p.name).join(' · ')));
-    return {get:()=>source,writable:()=>source.points.some(p=>p.type===1&&p.writable)};
+      make('small',source.host+' · '+source.members.map(m=>m.name).join(' · ')));
+    const defaults=editing.recommended||source.points.map((_,i)=>i);
+    const chosen=new Set(editing.hihSlots||defaults);
+    const count=make('strong'),list=make('div','','motors boschFields');
+    const reset=make('button','Empfohlene Auswahl');
+    reset.type='button';
+    const slots=()=>boxes.flatMap((box,i)=>box.checked?[i]:[]);
+    const update=()=>{count.textContent='HiH · '+slots().length+' von '+boxes.length+' Attributen'};
+    const boxes=source.points.map((p,i)=>{
+      const label=make('label','','motorChoice'),box=make('input'),info=make('span',p.name);
+      box.type='checkbox';box.checked=chosen.has(i);box.onchange=update;
+      info.append(make('small','Typ '+p.type+' · Instanz '+(p.instance||0)+(p.writable?' · steuerbar':'')));
+      label.append(box,info);list.append(label);
+      return box;
+    });
+    reset.onclick=()=>{boxes.forEach((b,i)=>b.checked=defaults.includes(i));update()};
+    update();
+    root.append(count,make('small','Nur markierte Werte werden über HiH veröffentlicht. Im Panel bleiben alle verfügbar. MQTT bleibt unverändert.'),list,reset);
+    return {get:()=>source,writable:()=>source.points.some(p=>p.type===1&&p.writable),
+      prepare(payload,warnings){
+        const selected=slots();
+        if(!selected.length){$('formError').textContent='Mindestens ein HiH-Attribut auswählen.';return false}
+        if(payload.route==='hih'&&[...chosen].some(i=>!selected.includes(i)))
+          warnings.push('Abgewählte HiH-Attribute sind für homee und bestehende Automationen nicht mehr verfügbar.');
+        payload.hihSlots=JSON.stringify(selected)===JSON.stringify(defaults)?null:selected;
+        return true;
+      }};
+
   }
   const submit=$('newDevice').querySelector('[type=submit]');
   const address=make('label','IP-Adresse des Controllers'),host=make('input');

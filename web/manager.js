@@ -116,7 +116,7 @@
     const submit=form.querySelector('[type=submit]');
     submit.disabled=false;
     submit.textContent=editing?'Änderungen speichern':'Anlegen und Dienst starten';
-    extra=sourceEditor(module,editing?.source,route.onchange);
+    extra=sourceEditor(module,editing?.source,route.onchange,editing);
     route.onchange();
     const shelly=input('module').value==='shelly';
     $('shellyFields').hidden=!shelly;

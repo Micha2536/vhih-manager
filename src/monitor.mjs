@@ -83,7 +83,7 @@ export function createMonitor(mode='hih',route=()=>mode) {
     if(usesMqtt(mode)&&broker===false)problems.push('MQTT-Broker nicht erreichbar.');
     if(usesHih(mode)&&model && !sockets.size) problems.push('Kein offener homee-WebSocket.');
     const devices=[];
-    for (const {node,kind,missing,rid,pins,labels,stale,window:isWindow,issue:moduleIssue} of index.values()) {
+    for (const {node,kind,missing,rid,pins,labels,stale,hihFields,window:isWindow,issue:moduleIssue} of index.values()) {
       const paused=missing&&['bosch','shelly','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
       if(missing&&!paused) problems.push('#'+node.id+' '+node.name+' · reserviert, im Abruf nicht enthalten');
       else if(!paused&&moduleIssue) problems.push('#'+node.id+' '+node.name+' · '+moduleIssue);
@@ -96,6 +96,7 @@ export function createMonitor(mode='hih',route=()=>mode) {
         output:route(node.id),mqtt:supported({node,missing,kind},model.controls?.get(node.id)),
         status:paused?'paused':missing?'missing':node.state===2?'offline':'present',
         attrs:node.attributes.map(a=>({id:a.id,name:a.name,type:a.type,unit:a.unit,instance:a.instance,
+          ...(hihFields?{hih:hihFields.has(a.id)}:{}),
           ...(['bosch','modbus','mqtt'].includes(kind)?{display:stale?.has(a.id)?'Kein aktueller Wert':
             kind==='bosch'&&a.unit==='text'?a.data:kind==='bosch'&&a.type===10?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
           value:a.current_value,target:a.target_value,editable:a.editable,min:a.minimum,max:a.maximum}))});

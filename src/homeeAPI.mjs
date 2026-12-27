@@ -158,11 +158,15 @@ export default class HomeeAPI extends EventEmitter {
     return {...a,type,name:'Accuspannung',unit:'text',data};
   }
   hihNode(node){
+    const fields=this.hihFields?.get(node.id);
+    if(fields)return {...node,attributes:node.attributes.filter(a=>fields.has(a.id))};
     return this.motionTypes?.has(node.id)
       ?{...node,attributes:node.attributes.map(a=>this.hihAttribute(a))}:node;
   }
   send(event) {
     if(typeof event==='string')event=JSON.parse(event);
+    const fields=this.hihFields?.get(event.attribute?.node_id);
+    if(fields&&!fields.has(event.attribute.id))return;
     const value=event.attribute?{...event,attribute:this.hihAttribute(event.attribute)}:
       event.node?{...event,node:this.hihNode(event.node)}:event;
     const data=JSON.stringify(value);
@@ -174,7 +178,8 @@ export default class HomeeAPI extends EventEmitter {
       ws.send(toolData);
     }
   }
-  setNodes(nodes,motionTypes=new Map()) {
+  setNodes(nodes,motionTypes=new Map(),hihFields=new Map()) {
+    this.hihFields=hihFields;
     this.motionTypes=motionTypes;
     this.nodes = nodes;
   }

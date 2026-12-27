@@ -199,20 +199,26 @@ function drawDevices(){
     if(hash===card.cache)continue;
     card.cache=hash;
     const label=field('div','','label');
-    label.append(field('strong',d.name),field('small',names[d.kind]+' · '+d.attrs.length+' Attribute · '+({local:'Lokal',mqtt:'MQTT',hih:'HiH'})[d.output]));
+    const main=d.attrs.filter(a=>a.hih!==false);
+    const extra=d.attrs.length-main.length;
+    const count=extra?main.length+' von '+d.attrs.length+' Attributen für HiH':d.attrs.length+' Attribute';
+    label.append(field('strong',d.name),field('small',names[d.kind]+' · '+count+' · '+({local:'Lokal',mqtt:'MQTT',hih:'HiH'})[d.output]));
     if(d.window)label.querySelector('strong').append(field('span','Dachfenster · Beta','windowBeta'));
     const ui=deviceControls(card,d);
     label.append(ui.note);
     const summary=card.firstChild;
     const direction=['velux','motionblinds'].includes(d.kind)&&d.attrs.find(a=>a.type===135);
     const summaryValue=d.status==='present'&&d.attrs.length?
-      value(d.attrs[0])+(direction?' · '+value(direction):''):'–';
+      value(main[0]||d.attrs[0])+(direction?' · '+value(direction):''):'–';
     const current=d.controls?.[1]?ui.toggle:field('span',summaryValue,'value');
     if(!summary.childNodes.length)summary.append(field('span','#'+d.id,'num'),label,field('span'),current);
     else summary.children[1].replaceWith(label);
     summary.children[2].replaceWith(field('span',states[d.status],'state '+d.status));
     if(summary.lastChild!==current)summary.lastChild.replaceWith(current);
     const body=card.lastChild;
+    const more=field('details','','boschMore');
+    more.open=!!body.querySelector('.boschMore[open]');
+    more.append(field('summary','Weitere Bosch-Werte ('+extra+') · ohne HiH'));
     body.replaceChildren(field('small','Profil '+d.profile+(moduleKinds.includes(d.kind)?' · Modul-ID ':' · Hue-ID ')+(d.rid||'offen')));
     if(moduleKinds.includes(d.kind)||d.rid){
       const edit=field('button','Bearbeiten');
@@ -225,8 +231,10 @@ function drawDevices(){
       info.append(field('small','#'+a.id+' · Typ '+a.type+' · Instanz '+a.instance+(a.min!=null?' · Bereich '+a.min+' bis '+a.max:'')+(a.editable?' · steuerbar':'')));
       if(d.pins[a.id])info.append(field('small','Dienst '+d.pins[a.id]));
       if(a.target!==a.value)info.append(field('small','Sollwert '+value({...a,value:a.target})));
-      row.append(info,field('b',value(a)));body.append(row);
+      row.append(info,field('b',value(a)));
+      (a.hih===false?more:body).append(row);
     }
+    if(extra)body.append(more);
   }
   for(const child of [...list.children])if(!keep.has(child.id))child.remove();
   results.forEach((d,i)=>{const card=el('dev'+d.id);if(list.children[i]!==card)list.insertBefore(card,list.children[i]||null)});

@@ -9,6 +9,7 @@ import demo from './demo_default/index.mjs';
 import modbus from './modbus.mjs';
 import mqtt from './mqtt-input.mjs';
 import motion from './motionblinds.mjs';
+import {selectedSlots} from './bosch-fields.mjs';
 import bosch from './bosch.mjs';
 import {BoschError} from './bosch-client.mjs';
 import velux from './velux.mjs';
@@ -31,6 +32,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       const node=new Node(device.name,id,def.profile,[]);
       if(def.image)node.image=def.image;
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
+      if(provider.id==='bosch')row.hihFields=new Set(selectedSlots(device).map(i=>def.attributes[i].aid));
       if(provider.id==='velux'&&device.source.window)row.window=true;
       if(provider.id==='modbus'){
         row.labels={};

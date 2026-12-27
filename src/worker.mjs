@@ -52,7 +52,8 @@ async function start(){
   const runtime=combine(hue,config,send,monitor);
   const model=runtime.model;
   const nodes=model.entries.map(e=>e.node).filter(n=>route(n.id)==='hih');
-  const hihAttributes=new Set(nodes.flatMap(n=>n.attributes.map(a=>a.id)));
+  const hihFields=new Map(model.entries.filter(e=>e.hihFields).map(e=>[e.node.id,e.hihFields]));
+  const hihAttributes=new Set(nodes.flatMap(n=>n.attributes.filter(a=>!hihFields.has(n.id)||hihFields.get(n.id).has(a.id)).map(a=>a.id)));
   if(api)await checkHomeePorts();
   hue?.persist();
   for(const {node,rid} of hue?.model.entries||[]){
@@ -64,7 +65,7 @@ async function start(){
   if(api){
     const motors=new Map((config.devices||[]).filter(d=>d.module==='motionblinds')
       .map(d=>[d.id,d.source.voltageType??45]));
-    api.setNodes(nodes,motors);
+    api.setNodes(nodes,motors,hihFields);
     api.on('inventory-sent',(query,list,sender)=>{
       const ids=list.filter(n=>motors.has(n.id)).map(n=>'#'+n.id);
       const detail=ids.length?ids.slice(0,12).join(', ')+(ids.length>12?' …':''):'keine';

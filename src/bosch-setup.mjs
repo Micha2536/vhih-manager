@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {BoschError,credentials,inspect,pair,snapshot,approveApi} from './modules/bosch-client.mjs';
+import {recommendedSlots} from './modules/bosch-fields.mjs';
 import {inventory} from './modules/bosch.mjs';
 import {changeDevice} from './catalog.mjs';
 
@@ -49,7 +50,7 @@ export function boschSetup(api={credentials,inspect,pair,snapshot,approveApi}){
       scan={token:randomUUID(),rows,until:Date.now()+600000};
       return {token:scan.token,devices:rows.map(({source,name,online})=>({
         id:source.id,name,room:source.room,online,services:source.services,members:source.members.map(m=>m.name),
-        known:source.members.some(m=>known.has(m.id)),fields:source.points.map(p=>p.name),
+        known:source.members.some(m=>known.has(m.id)),fields:recommendedSlots(source).map(i=>source.points[i].name),
         writable:source.points.some(p=>p.writable),switchable:source.points.some(p=>p.writable&&p.type===1)
       }))};
     },
