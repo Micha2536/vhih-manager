@@ -124,26 +124,31 @@ export function playerClient(call=request){
   }
   async function read(source){
     const leader=await resolve(source);
-    const [transport,volume,mute,track]=await Promise.all([
+    const [transport,volume,mute,track,media]=await Promise.all([
       soap(leader.host,'AVTransport','GetTransportInfo'),
       soap(source.host,'RenderingControl','GetVolume',{Channel:'Master'}),
       soap(source.host,'RenderingControl','GetMute',{Channel:'Master'}),
-      soap(leader.host,'AVTransport','GetPositionInfo').catch(()=>null)
+      soap(leader.host,'AVTransport','GetPositionInfo').catch(()=>null),
+      soap(leader.host,'AVTransport','GetMediaInfo').catch(()=>null)
     ]);
     const state=transport.get('CurrentTransportState'),level=volume.get('CurrentVolume'),silent=mute.get('CurrentMute');
     if(!state||!/^\d{1,3}$/.test(level)||+level>100||!/^(0|1|true|false)$/i.test(silent))throw Error('Sonos state');
     const playing=nowPlaying(track);
-    if(!playing.title&&track){
-      const media=await soap(leader.host,'AVTransport','GetMediaInfo').catch(()=>null);
-      const station=metadata(media?.get('CurrentURIMetaData'));
-      playing.title=displayText(station?.get('title'),media?.get('CurrentURI'));
-    }
+    // CurrentURIMetaData describes the station independently of the song.
+    const mediaInfo=metadata(media?.get('CurrentURIMetaData'));
+    const uri=media?.get('CurrentURI');
+    const kind=mediaInfo?.get('class');
+    const radio=/audioBroadcast/i.test(kind)||/^(?:x-rincon-mp3radio|x-sonosapi-(?:stream|radio|hls)):/i.test(uri)
+      ||(!kind&&(!uri||/^https?:/i.test(uri))&&!/[1-9]/.test(track?.get('TrackDuration')));
+    const station=radio?displayText(mediaInfo?.get('title'),uri):'';
+    if(!playing.title)playing.title=station;
     return {playing:Number(['PLAYING','TRANSITIONING'].includes(state)),volume:+level,
-      mute:Number(/^(1|true)$/i.test(silent)),...playing,group:leader.group};
+      mute:Number(/^(1|true)$/i.test(silent)),...playing,station,group:leader.group};
   }
   async function write(source,attribute,value){
     const {type,instance}=attribute;
     if(!Number.isInteger(value)||value<0||value>(type===2?100:1))throw Error('Sonos value');
+    if(type===2&&instance!==0)throw Error('Sonos · Sender ist schreibgeschützt');
     if(type===2||type===1&&instance===1){
       await identify(source.host,source.uid);
       const what=type===2?'Volume':'Mute';
@@ -207,15 +212,17 @@ export async function refresh(ctx,api=client){
   const s=await api.read(ctx.device.source);
   ctx.emit(1,s.playing);ctx.emit(2,s.volume);ctx.emit(1,s.mute,1);
   [s.title,s.artist,s.group].forEach((v,i)=>ctx.emit(45,0,i,0,v||'–'));
+  ctx.emit(2,0,1,0,s.station||'–');
   ctx.online(true);
 }
 export default {
   id:'sonos',
   discover:devices=>devices.map(device=>({device,profile:15,attributes:[
-    {type:1,name:'Wiedergabe',max:1,writable:true},
-    {type:2,name:'Lautstärke',max:100,unit:'%',writable:true},
+    {type:1,name:'Wiedergabe',hih:true,max:1,writable:true},
+    {type:2,name:'Lautstärke',hih:true,max:100,unit:'%',writable:true},
     ...['Stumm','Vorheriger Titel','Stopp','Nächster Titel'].map(name=>({type:1,name,max:1,writable:true})),
-    ...['Titel','Interpret','Gruppe'].map(name=>({type:45,name,unit:'text',max:1,writable:false}))
+    ...['Titel','Interpret','Gruppe'].map(name=>({type:45,name,unit:'text',max:1,writable:false})),
+    {type:2,name:'Sender',hih:true,instance:1,max:100,unit:'text',writable:false}
   ].map((p,i)=>({...p,aid:20000000+device.id*1000+i+1}))})),
   start:ctx=>poll(ctx,5,refresh),
   async handleCommand(ctx){

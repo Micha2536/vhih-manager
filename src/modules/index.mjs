@@ -33,7 +33,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       const node=new Node(device.name,id,def.profile,[]);
       if(def.image)node.image=def.image;
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
-      if(provider.id==='sonos')row.hihFields=new Set(def.attributes.slice(0,2).map(p=>p.aid));
+      if(provider.id==='sonos')row.hihFields=new Set(def.attributes.filter(p=>p.hih).map(p=>p.aid));
       if(provider.id==='bosch')row.hihFields=new Set(selectedSlots(device).map(i=>def.attributes[i].aid));
       if(provider.id==='velux'&&device.source.window)row.window=true;
       if(provider.id==='modbus'){

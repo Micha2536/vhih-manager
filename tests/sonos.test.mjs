@@ -60,7 +60,7 @@ test('Sonos · Suche per IP oder SSDP, keine Satelliten, stabile Raumkennung',as
 
 test('Sonos · Lautstärke und Stumm lokal, Wiedergabe beim Koordinator, keine Befehle nach IP-Tausch',async()=>{
   const {client,calls}=fake();
-  assert.deepEqual(await client.read(source),{playing:1,volume:23,mute:0,title:'Test & Titel',artist:'Beispiel',group:'Büro + Wohnzimmer'});
+  assert.deepEqual(await client.read(source),{playing:1,volume:23,mute:0,title:'Test & Titel',artist:'Beispiel',station:'',group:'Büro + Wohnzimmer'});
   for(const [type,instance,value,action,target] of [[1,0,1,'Play',leader],[1,0,0,'Pause',leader],
     [1,2,1,'Previous',leader],[1,3,1,'Stop',leader],[1,4,1,'Next',leader],[1,1,1,'SetMute',ip],[2,0,35,'SetVolume',ip]]){
     await client.write(source,{type,instance},value);
@@ -91,7 +91,7 @@ test('Sonos · Panel, HiH-Felder, MQTT Discovery, Schreibfreigabe und Rückmeldu
   app.setNodes([row.node],new Map(),new Map([[10000,row.hihFields]]));
   const node=app.nodesFor({})[0];
   assert.equal(node.profile,15);
-  assert.deepEqual(node.attributes.map(a=>[a.type,a.current_value,a.editable,a.last_value]),[[1,1,1,0],[2,23,1,0]]);
+  assert.deepEqual(node.attributes.map(a=>[a.type,a.current_value,a.editable,a.last_value]),[[1,1,1,0],[2,23,1,0],[2,0,0,0]]);
   assert.equal(node.attributes[1].unit,'%25');
   assert.equal(monitor.snapshot('devices').devices[0].attrs[6].display,'Test & Titel');
   const mqtt=discovery(row,controls,'test',true);
@@ -133,7 +133,7 @@ test('Sonos · TuneIn zeigt Lied oder Sender, keine Streamparameter',async()=>{
     const result=await client.read(source);
     assert.equal(result.title,'Lied');
     assert.equal(result.artist,'Band');
-    assert.ok(!calls.some(c=>c.action==='GetMediaInfo'));
+    assert.equal(calls.find(c=>c.action==='GetMediaInfo').host,leader);
   }
   const {client,calls}=fake({radio:radio(''),station:'<item><dc:title>104.6 RTL</dc:title></item>'});
   assert.equal((await client.read(source)).title,'104.6 RTL');
@@ -143,4 +143,36 @@ test('Sonos · TuneIn zeigt Lied oder Sender, keine Streamparameter',async()=>{
     assert.equal(result.title,'');
     assert.equal(result.artist,'');
   }
+});
+
+test('Sonos · Sender als zweiter HiH-Dimmer, Textwechsel ohne Lautstärkebefehl',async t=>{
+  const device={id:10000,name:'Büro',module:'sonos',enabled:true,source};
+  const app=Object.create(HomeeAPI.prototype),events=[];
+  app.wss={clients:[{readyState:1,send:raw=>events.push(JSON.parse(raw))}]};
+  let ctx;
+  t.mock.method(sonos,'start',c=>{ctx=c});
+  const runtime=combine(null,{devices:[device]},event=>app.send(event),createMonitor());
+  const row=runtime.model.entries[0];
+  app.setNodes([row.node],new Map(),new Map([[10000,row.hihFields]]));
+  runtime.start();
+  const tune=(name,kind='audioBroadcast')=>fake({
+    radio:'<item><r:streamContent>Band - Lied</r:streamContent></item>',
+    station:'<item><dc:title>'+name+'</dc:title><upnp:class>object.item.audioItem.'+kind+'</upnp:class></item>'
+  }).client;
+  await refresh(ctx,tune('104.6 RTL'));
+  const [play,volume,sender]=app.nodesFor({})[0].attributes;
+  assert.deepEqual([play.id,volume.id,sender.id],[30000001,30000002,30000010]);
+  assert.deepEqual([sender.name,sender.type,sender.instance,sender.editable,sender.unit,sender.data],
+    ['Sender',2,1,0,'text','104.6 RTL']);
+  assert.equal(row.node.attributes[6].data,'Lied');
+  assert.equal(runtime.model.controls.get(device.id)['2:1'],undefined);
+  await assert.rejects(runtime.command(sender.id,device.id,15),/Unbekannt/);
+  const api=tune('Rock &amp; Pop');
+  await assert.rejects(api.write(source,sender,30),/schreibgeschützt/);
+  events.length=0;
+  await refresh(ctx,api);
+  await refresh(ctx,api);
+  assert.deepEqual(events.map(e=>[e.attribute.id,e.attribute.data]),[[sender.id,'Rock & Pop']]);
+  await refresh(ctx,tune('Song','musicTrack'));
+  assert.equal(events.at(-1).attribute.data,'–');
 });
