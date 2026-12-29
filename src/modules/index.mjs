@@ -10,11 +10,12 @@ import modbus from './modbus.mjs';
 import mqtt from './mqtt-input.mjs';
 import motion from './motionblinds.mjs';
 import {selectedSlots} from './bosch-fields.mjs';
+import sonos,{SonosError} from './sonos.mjs';
 import bosch from './bosch.mjs';
 import {BoschError} from './bosch-client.mjs';
 import velux from './velux.mjs';
 const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
-const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch];
+const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch,sonos];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
 export function combine(hue,config,send,monitor,{mqttStateDir}={}){
@@ -32,6 +33,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       const node=new Node(device.name,id,def.profile,[]);
       if(def.image)node.image=def.image;
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
+      if(provider.id==='sonos')row.hihFields=new Set(def.attributes.slice(0,2).map(p=>p.aid));
       if(provider.id==='bosch')row.hihFields=new Set(selectedSlots(device).map(i=>def.attributes[i].aid));
       if(provider.id==='velux'&&device.source.window)row.window=true;
       if(provider.id==='modbus'){
@@ -101,7 +103,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         const commandMax=field.commandMax??a.maximum;
         const thermostat=device.module==='bosch'&&a.type===6;
         values[key]={min:thermostat?a.minimum:0,max:commandMax,value:v};
-        if(['mqtt','bosch'].includes(device.module))values[key].name=field.name;
+        if(['mqtt','bosch','sonos'].includes(device.module))values[key].name=field.name;
         if(field.channel!==undefined)values[key].channel=field.channel;
         const execute=(value,sender)=>ctx.enqueue(async()=>{
           if(!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');
@@ -141,7 +143,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       if(!route||route.id!==input.nodeId)return {status:409,error:'Gerät nicht verfügbar'};
       try{await route.execute(input.value,input.sender||'Panel');return {ok:true}}
       catch(err){
-        if(err instanceof BoschError||err instanceof VeluxError)return {status:409,error:err.message};
+        if(err instanceof SonosError||err instanceof BoschError||err instanceof VeluxError)return {status:409,error:err.message};
         if(err instanceof MotionError){
           const sent=err instanceof UnconfirmedMove;
           monitor.record(sent?'module':'error',(sent?'Fahrbefehl gesendet, Bestätigung fehlt · ':'MotionBlinds · ')+err.message,route.id);

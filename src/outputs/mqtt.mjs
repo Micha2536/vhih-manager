@@ -15,7 +15,7 @@ export function startMqtt({settings,uid,runtime,monitor,client}){
   const selected=new Set(settings.ids);
   const writable=new Set(settings.write);
   const rows=new Map(entries.filter(r=>selected.has(r.node.id)).map(r=>[r.node.id,r]));
-  const inputs=[...rows.values()].filter(row=>['mqtt','bosch'].includes(row.kind));
+  const inputs=[...rows.values()].filter(row=>['mqtt','bosch','sonos'].includes(row.kind));
   const will=inputs.length?{topic:availability(uid),payload:'offline',...retained}:undefined;
   client??=connect({...options(settings.host,settings.port,uid),will});
   const availabilitySent=new Map(),initial=new Map();
@@ -44,14 +44,14 @@ export function startMqtt({settings,uid,runtime,monitor,client}){
       d=current();
       if(!d)return;
       announced.add(id);
-      for(const {topic,instance,position} of d.commands){
-        routes.set(topic,{row,instance,position});
+      for(const {topic,instance,position,volume} of d.commands){
+        routes.set(topic,{row,instance,position,volume});
         client.subscribe(topic,err=>{if(err)monitor.record('error','MQTT-Abonnement fehlgeschlagen',id)});
       }
     }
     const online=row.node.state!==2;
-    const becameOnline=['mqtt','bosch'].includes(row.kind)&&online&&!availabilitySent.get(id);
-    if(['mqtt','bosch'].includes(row.kind))reportAvailability(id,online);
+    const becameOnline=['mqtt','bosch','sonos'].includes(row.kind)&&online&&!availabilitySent.get(id);
+    if(['mqtt','bosch','sonos'].includes(row.kind))reportAvailability(id,online);
     if(!online)return;
     client.publish(d.config.state_topic,JSON.stringify(d.state),{retain:false});
     // homee may still be subscribing when the first state is sent.
@@ -76,12 +76,12 @@ export function startMqtt({settings,uid,runtime,monitor,client}){
   client.on('error',()=>monitor.mqtt(false));
   client.on('close',()=>{reset();monitor.mqtt(false)});
   client.on('message',(topic,payload,packet)=>{
-    const {row,instance,position}=routes.get(topic)||{};
+    const {row,instance,position,volume}=routes.get(topic)||{};
     if(!row||packet.retain||row.missing||row.node.state===2)return;
     const nodeId=row.node.id;
     if((pending.get(nodeId)?.count||0)>=16)return;
     let values;
-    try{values=decode(payload,controls.get(nodeId),row.kind,position)}
+    try{values=decode(payload,controls.get(nodeId),row.kind,position,volume)}
     catch{monitor.record('error','Ungültiger MQTT-Befehl',nodeId);return}
     const queue=pending.get(nodeId)||{tail:Promise.resolve(),count:0};
     pending.set(nodeId,queue);

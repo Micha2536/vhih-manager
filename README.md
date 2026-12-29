@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.13
+# vHiH Manager · Alpha 7.14
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-712).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-713).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.12
+## Update von Alpha 1 bis 7.13
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.13.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.14.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.13.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.14.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.13.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.14.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -103,6 +103,7 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete. Bei einem abge
 Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbeiten** öffnest du die Einstellungen eines Geräts. **← Alle Module** führt zurück zur Übersicht. Über **＋** auf der Kachel legst du direkt ein Gerät an. Bei Hue übernimmt die Bridge die Geräte automatisch. Im aufgeklappten Geräteeintrag kannst du einen eigenen Anzeigenamen vergeben. Der Name in der Hue-App bleibt erhalten.
 
 - **Philips Hue** · Auf `/hue` die lokale IP der physischen Hue Bridge speichern, die Link-Taste drücken und koppeln. Danach den Dienst starten oder neu starten. Die übernommenen Lampen, Räume, optionalen Zonen, unterstützten Taster und Sensoren erscheinen automatisch. Helligkeit, Farbe und Weißtemperatur stehen je nach Ausstattung zur Verfügung. Panel, Ereignisabruf mit Ruheprüfung, Live-Log und Diagnose stammen aus dem Hue-Projekt.
+- **Sonos** · [Räume suchen und steuern](#sonos).
 - **Bosch Smart Home** · [Controller koppeln und Geräte auswählen](#bosch-smart-home).
 - **Shelly** · Schalter und Steckdosen ab Gen 2 mit lokaler RPC-Schnittstelle ohne Passwort. Pro Shelly wird ein Gerät mit einzeln schaltbaren Kanälen angelegt. Der Manager fragt den Zustand alle zehn Sekunden ab.
 - **Testlicht** · Virtueller Schalter und Dimmer ohne Hardware. Die Spalte „Manuell angelegte Geräte“ dient der Verwaltung. Schalten und Dimmen erfolgt unter „Geräte“.
@@ -111,6 +112,21 @@ Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbei
 - [homee-Tool öffnen ↗](http://homee-tool.de/)
 
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
+
+### Sonos
+
+1. Wähle **Module → Sonos → ＋ Räume anlegen** und klicke auf **Räume suchen**. Die Suche läuft lokal über SSDP (UDP 1900). Falls Multicast im Netzwerk nicht ankommt, trage die IPv4-Adresse eines erreichbaren Lautsprechers ein und wiederhole die Suche. Der Manager muss die Lautsprecher über TCP 1400 erreichen.
+2. Markiere die gewünschten Räume, prüfe die Anzeigenamen und wähle den Übertragungsweg. Die Einrichtung benötigt keine Sonos-Zugangsdaten. Die Suche startet keine Wiedergabe.
+3. Öffne unter **Geräte** einen Raum. Prüfe die Lautstärke zuerst bei niedrigem Pegel. Wähle bei Bedarf in der Sonos-App eine Quelle aus. **Start**, **Pause**, **Stopp**, **Zurück** und **Weiter** steuern die aktuelle Gruppe, soweit die Quelle das unterstützt. **Lautstärke** und **Stumm** gelten für den einzelnen Raum.
+
+![Sonos-Gerätesuche mit Beispieldaten](docs/sonos.png)
+
+Der Manager fragt den Status alle fünf Sekunden und nach Befehlen ab. Titel und Interpret bleiben im Panel. Die Sonos-App verwaltet die Gruppen. Verdeckte Gruppenmitglieder wie gekoppelte Satelliten erscheinen nicht als eigene Räume. Falls sich eine IP ändert, kannst du sie unter **Bearbeiten** anpassen. Der Manager prüft die Lautsprecherkennung vor dem Steuern.
+
+- **HiH** verwendet Profil 15. Ein und Aus entsprechen Start und Pause. Die Dimmstufe ist die Lautstärke in Prozent. Ein Lautstärkebefehl allein startet keine Wiedergabe.
+- **MQTT Discovery** meldet Wiedergabe und Stummschaltung als Schalter und Lautstärke als Zahlenwert (0–100). Schalten erfordert die separate Schreibfreigabe. Die Darstellung der Zahlenkomponente hängt vom Empfänger ab.
+
+Mit simulierten Sonos-Antworten getestet. Der lokale Ablauf orientiert sich an [SoCo Discovery](https://github.com/SoCo/SoCo/blob/master/soco/discovery.py) und den [UPnP-Diensten](https://github.com/SoCo/SoCo/blob/master/soco/services.py). Gruppenerstellung, Favoriten und Sprachausgabe sind in dieser Version nicht enthalten.
 
 ### Bosch Smart Home
 

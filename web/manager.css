@@ -183,3 +183,16 @@
 #sourceFields .boschProfile{display:block;margin:14px 0;min-width:0}
 #newDevice .boschProfile select{font-size:14px;text-overflow:ellipsis}
 #sourceFields .boschProfile small{color:#985414}
+.sonos .tile{background:#e3f5f2;color:#116e64}
+#deviceEditor[data-module=sonos]{width:min(590px,95vw);max-height:92dvh}
+[data-module=sonos] #sourceFields .motorChoice{margin:8px 0}
+.sonosTransport{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sonosTransport button{padding:0 12px;font-size:14px;min-height:40px}
+.sonosTransport .playing,.sonosTransport button[aria-pressed=true]{color:white;background:#5742df;border-color:#5742df}
+.lamp-controls .sonosNow{display:block;color:#545b73;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.lamp-controls.sonosPlayer{grid-template-columns:1fr;gap:12px}
+@media(max-width:700px){
+  .dev:has(.sonosPlayer)>summary{grid-template-columns:auto minmax(0,1fr) auto 22px;padding-right:8px}
+  .dev:has(.sonosPlayer)>summary:after{width:22px;height:22px;line-height:20px;text-align:center;align-self:center}
+  .dev:has(.sonosPlayer) .value{max-width:90px;white-space:normal}
+}

@@ -3,8 +3,9 @@
 function sourceEditor(module,source,changed,editing){
   const root=$('sourceFields');
   root.replaceChildren();
-  root.hidden=!['bosch','modbus','mqtt','motionblinds','velux'].includes(module);
+  root.hidden=!['sonos','bosch','modbus','mqtt','motionblinds','velux'].includes(module);
   if(root.hidden)return null;
+  if(module==='sonos')return sonosEditor(root,source);
   if(module==='bosch')return boschEditor(root,source,changed,editing);
   if(module==='velux')return veluxEditor(root,source);
   if(module==='motionblinds')return motionEditor(root,source);

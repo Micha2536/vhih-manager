@@ -3,8 +3,8 @@
 const el=id=>document.getElementById(id);
 
 el('portCheck').href='http://'+location.hostname+':7681/vhih-check';
-const moduleKinds=['bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
-const names={bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
+const moduleKinds=['sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
+const names={sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
 const labels={6:'Solltemperatur',7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
 const directions={module:'Module',panel:'Panel → Hue',in:'Hue → homee',out:'homee → Hue',ack:'Hue bestätigt',hue:'Hue ohne Client',system:'System',error:'Fehler'};
 const states={paused:'Pausiert',present:'Im Bestand',missing:'Fehlt im Abruf',offline:'Unerreichbar'};
@@ -70,7 +70,8 @@ function status(s){
 }
 function deviceControls(card,d){
   const c=d.controls||{};
-  const types=[1,6,2,42,23,15].filter(t=>c[t]);
+  const sonos=d.kind==='sonos';
+  const types=(sonos?[2]:[1,6,2,42,23,15]).filter(t=>c[t]);
   const switches=['shelly','mqtt','bosch'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
   const multi=switches.length>1;
   const signature=JSON.stringify([d.rid,d.name,d.window,switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
@@ -81,7 +82,27 @@ function deviceControls(card,d){
     note.setAttribute('role','status');
     const inputs=[];
     const toggle=field('span','','value');
+    const now=field('span','','sonosNow'),transport=field('div','','sonosTransport');
+    if(sonos&&c[1]){
+      toolbar.classList.add('sonosPlayer');
+      for(const [instance,title] of [[2,'Zurück'],[0,'Start'],[4,'Weiter'],[3,'Stopp'],[1,'Stumm']]){
+        const button=field('button',title);
+        button.type='button';
+        button.onclick=()=>submit(1,instance>1?1:Number(!card.device.controls[instance?'1:1':1].value),instance);
+        transport.append(button);
+      }
+      toolbar.append(now,transport);
+    }
     const render=()=>{
+      if(sonos&&c[1]){
+        const state=card.device.controls;
+        transport.children[1].textContent=state[1].value?'Pause':'Start';
+        transport.children[1].className='playing';
+        transport.children[4].setAttribute('aria-pressed',String(!!state['1:1'].value));
+        const [title,artist,group]=card.device.attrs.filter(a=>a.type===45).map(a=>a.display==='–'?'':a.display);
+        now.textContent=[title,artist,group?'Gruppe · '+group:''].filter(Boolean).join('  ·  ');
+        toggle.textContent=state[1].value?'Spielt':'Pausiert / Stopp';
+      }
       for(const {input,type,key,display} of inputs){
         if(input.editing)continue;
         const v=card.device.controls[key].value;
@@ -127,7 +148,8 @@ function deviceControls(card,d){
     for(const key of multi?[...switches,...types.filter(t=>t!==1)]:types){
       const [type,instance=0]=String(key).split(':').map(Number);
       const input=field('input');
-      input.setAttribute('aria-label',d.name+' · '+labels[type]);
+      const caption=sonos?'Lautstärke':labels[type];
+      input.setAttribute('aria-label',d.name+' · '+caption);
       const output=field('b');
       const display=v=>{output.textContent=v==null?'–':type===42?Math.round(1000000/v)+' K':value({type,value:v})};
       inputs.push({type,key,input,display});
@@ -144,7 +166,7 @@ function deviceControls(card,d){
         }else toggle.append(input);
       }else{
         const label=field('label','','lamp-'+type);
-        const title=field('span',labels[type]);
+        const title=field('span',caption);
         title.append(output);
         input.type=type===23?'color':'range';
         if(type!==23){
@@ -173,6 +195,7 @@ function deviceControls(card,d){
     card.children[1].replaceChildren(toolbar);
     if(d.window&&c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. „Position halten“ kann verzögert reagieren. Für einen direkten Stopp den VELUX-Taster verwenden.'));
     else if(c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. Die Position aktualisiert sich beim nächsten Abruf.'));
+    else if(sonos&&c[1])card.children[1].append(field('small','Wiedergabe und Titelwechsel gelten für die Gruppe. Lautstärke und Stumm gelten für diesen Raum.'));
     else if(d.kind!=='bosch'&&!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
     card.children[1].hidden=!toolbar.children.length;
   }
@@ -226,6 +249,7 @@ function drawDevices(){
       body.append(edit);
     }
     for(const a of d.attrs){
+      if(d.kind==='sonos'&&a.type===1&&a.instance>1)continue;
       const row=field('div','','attr');
       const info=field('div',a.name||labels[a.type]||'Attribut');
       info.append(field('small','#'+a.id+' · Typ '+a.type+' · Instanz '+a.instance+(a.min!=null?' · Bereich '+a.min+' bis '+a.max:'')+(a.editable?' · steuerbar':'')));

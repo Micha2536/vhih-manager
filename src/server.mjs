@@ -4,6 +4,8 @@ import {readBus} from './modules/modbus.mjs';
 import {mqttTemplates} from './modules/mqtt-profiles.mjs';
 import {previewInput} from './modules/mqtt-input.mjs';
 let testingBus=false,testingMqtt=false;
+import {sonosSetup} from './sonos-setup.mjs';
+import {SonosError} from './modules/sonos.mjs';
 import {boschSetup} from './bosch-setup.mjs';
 import {BoschError} from './modules/bosch-client.mjs';
 import {veluxSetup} from './velux-setup.mjs';
@@ -25,13 +27,13 @@ import {checkHomeePorts} from './ports.mjs';
 import {withdraw} from './outputs/mqtt.mjs';
 const {config,creds,identity}=init();
 const port=Number(process.env.PANEL_PORT||8100);
-const bosch=boschSetup();
+const bosch=boschSetup(),sonos=sonosSetup();
 let boschScanning=false;
 const motion=motionSetup(),velux=veluxSetup();
 let searching,scanning=false,veluxScanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
-const files={'/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
+const files={'/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
   '/panel.css':'text/css','/monitor.css':'text/css','/bridge.svg':'image/svg+xml'};
 const basic='Basic '+Buffer.from('admin:'+creds.admin).toString('base64');
 
@@ -119,7 +121,7 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
   let raw='';
@@ -129,6 +131,10 @@ async function api(req,res){
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if(path==='/api/sonos/search'){
+    try{return json(await sonos.search(input?.host))}
+    catch(e){return error(e instanceof SonosError?e.message:'Sonos-Suche fehlgeschlagen.',502)}
+  }
   if(path==='/api/mqtt/test'){
     if(testingMqtt)return error('Es läuft schon ein MQTT-Test.',409);
     let source;
@@ -184,7 +190,7 @@ async function api(req,res){
   if(path==='/api/control'){
     const {nodeId,rid,type,value,instance=0}=input||{};
     if(!Number.isInteger(instance)||instance<0||instance>999||
-      (instance&&!(type===1&&['shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
+      (instance&&!(type===1&&['shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId,'sonos-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
     if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||!Number.isFinite(value)||
       !(type===6?rid==='bosch-'+nodeId&&value>=5&&value<=30&&Number.isInteger(value*2):
         [1,2,23,42,15,135].includes(type)&&Number.isInteger(value)))
@@ -235,6 +241,8 @@ async function api(req,res){
       try{
         if(input.module==='hue'&&input.action==='edit'){
           updated=renameHue(config,input,await workerRequest('devices'));
+        }else if(input.module==='sonos'&&input.action==='add'){
+          updated=sonos.prepare(config,input);
         }else if(input.module==='bosch'&&input.action==='add'){
           updated=bosch.prepare(config,input);
         }else if(input.module==='velux'&&input.action==='add'){

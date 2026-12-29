@@ -8,6 +8,7 @@ export const catalog=[
   {id:'hue',name:'Philips Hue',description:'Lichter, Räume, Zonen und Sensoren automatisch von der Hue Bridge übernehmen.'},
   {id:'shelly',name:'Shelly',description:'Schalter und Steckdosen mit lokaler RPC-Schnittstelle ab Gen 2 verbinden.'},
   {id:'bosch',name:'Bosch Smart Home',description:'Controller lokal koppeln und Geräte nach Raum auswählen. Heizung und Schalter steuern.'},
+  {id:'sonos',name:'Sonos',description:'Lautsprecher im Heimnetz finden, Räume auswählen und die Wiedergabe steuern.'},
   ...sources,
   {id:'demo_default',name:'Testlicht',description:'Ein virtuelles Licht anlegen und ohne zusätzliche Hardware schalten und dimmen.'}
 ];
@@ -76,6 +77,13 @@ export function changeDevice(cfg,input){
       delete device.channel;
       delete device.fields;
       delete device.meters;
+    }
+    if(module==='sonos'){
+      const source=edit?{...current.source,host:input.source?.host??current.source.host}:input.source;
+      if(!localIp(source?.host)||!source.uid)throw Error('Sonos-IP prüfen.');
+      if(devices.some(d=>d!==device&&d.module==='sonos'&&d.source.uid===source.uid))
+        throw Error('Dieser Sonos-Raum ist bereits angelegt.');
+      device.source=source;
     }
     if(module==='bosch'){
       const source=current?.source||input.source;

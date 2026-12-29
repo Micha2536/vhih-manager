@@ -31,11 +31,25 @@ export function discovery(row,c,uid,writable){
   const commandTopic=c?.[1]&&writable?base+'/set':null;
   const config={device:{identifiers:[id],name:node.name,manufacturer:'vHiH Manager',model:kind},
     origin:{name:'vHiH Manager'},state_topic:base+'/state',components};
-  if(kind==='mqtt'||kind==='bosch'){
+  if(kind==='mqtt'||kind==='bosch'||kind==='sonos'){
     config.availability=[{topic:'vhih/'+uid+'/availability'},{topic:base+'/availability'}];
     config.availability_mode='all';
   }
   const state={},commands=[];
+  if(kind==='sonos'){
+    for(const [key,name,type,instance] of [['play','Wiedergabe',1,0],['mute','Stumm',1,1],['volume','Lautstärke',2,0]]){
+      const value=c[instance?'1:1':type].value;
+      const topic=base+'/'+key+'/set';
+      const component={name,unique_id:id+'_'+key,platform:type===2?'number':'switch',
+        value_template:'{{ value_json.'+key+' }}',state_topic:config.state_topic,
+        command_topic:writable?topic:base+'/'+key+'/readonly'};
+      if(type===2)Object.assign(component,{min:0,max:100,step:1,unit_of_measurement:'%'});
+      components[key]=component;
+      state[key]=type===2?value:value?'ON':'OFF';
+      if(writable)commands.push({topic,instance,volume:type===2});
+    }
+    return {configTopic,config,state,commandTopic:null,commands};
+  }
   if(c?.[1]){
     const modes=[];
     const lamp={platform:'light',name:'Licht',unique_id:id+'_light',schema:'json',
@@ -104,9 +118,14 @@ export function discovery(row,c,uid,writable){
   return {configTopic,config,state,commandTopic,commands};
 }
 
-export function decode(payload,c,kind,position=false){
+export function decode(payload,c,kind,position=false,volume=false){
   if(!Buffer.isBuffer(payload)||!payload.length||payload.length>1024)throw Error('Payload');
   const text=payload.toString().trim();
+  if(kind==='sonos'){
+    if(volume&&/^(?:100|[1-9]?[0-9])$/.test(text))return {2:Number(text)};
+    if(!volume&&['ON','OFF'].includes(text))return {1:Number(text==='ON')};
+    throw Error('Sonos-Befehl');
+  }
   if(['motionblinds','velux'].includes(kind)){
     if(position&&/^(?:100|[1-9]?[0-9])$/.test(text))return {15:Number(text)};
     const operation=['OPEN','CLOSE','STOP'].indexOf(text);

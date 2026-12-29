@@ -174,7 +174,7 @@ export function poll(ctx,seconds,refresh){
   async function run(){
     try{await ctx.enqueue(()=>refresh(ctx))}
     catch(error){
-      const hints={bosch:'Bosch · Verbindung und Kopplung prüfen.',modbus:'Modbus TCP · Verbindung, Register und Wertebereich prüfen.',
+      const hints={sonos:'Sonos · Lautsprecher, IP, Gruppenkoordinator und TCP 1400 prüfen.',bosch:'Bosch · Verbindung und Kopplung prüfen.',modbus:'Modbus TCP · Verbindung, Register und Wertebereich prüfen.',
         motionblinds:'MotionBlinds · Schlüssel, Motor-MAC und UDP-Verbindung prüfen.',
         velux:'VELUX · velux.json, Haus-ID und Modul-ID prüfen.'};
       ctx.issue?.(hints[ctx.device.module]);
