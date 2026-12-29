@@ -3,8 +3,8 @@
 const el=id=>document.getElementById(id);
 
 el('portCheck').href='http://'+location.hostname+':7681/vhih-check';
-const moduleKinds=['sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
-const names={sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
+const moduleKinds=['zwave','sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
+const names={zwave:'Z-Wave JS UI',sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
 const labels={6:'Solltemperatur',7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
 const directions={module:'Module',panel:'Panel → Hue',in:'Hue → homee',out:'homee → Hue',ack:'Hue bestätigt',hue:'Hue ohne Client',system:'System',error:'Fehler'};
 const states={paused:'Pausiert',present:'Im Bestand',missing:'Fehlt im Abruf',offline:'Unerreichbar'};
@@ -72,8 +72,9 @@ function deviceControls(card,d){
   const c=d.controls||{};
   const sonos=d.kind==='sonos';
   const types=(sonos?[2]:[1,6,2,42,23,15]).filter(t=>c[t]);
-  const switches=['shelly','mqtt','bosch'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
+  const switches=['shelly','mqtt','bosch','zwave'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
   const multi=switches.length>1;
+  if(d.kind==='zwave')types.push(...Object.keys(c).filter(k=>k.startsWith('2:')));
   const signature=JSON.stringify([d.rid,d.name,d.window,switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
   if(card.signature!==signature){
     card.signature=signature;
@@ -148,7 +149,7 @@ function deviceControls(card,d){
     for(const key of multi?[...switches,...types.filter(t=>t!==1)]:types){
       const [type,instance=0]=String(key).split(':').map(Number);
       const input=field('input');
-      const caption=sonos?'Lautstärke':labels[type];
+      const caption=d.kind==='zwave'?c[key].name:sonos?'Lautstärke':labels[type];
       input.setAttribute('aria-label',d.name+' · '+caption);
       const output=field('b');
       const display=v=>{output.textContent=v==null?'–':type===42?Math.round(1000000/v)+' K':value({type,value:v})};
@@ -170,7 +171,7 @@ function deviceControls(card,d){
         title.append(output);
         input.type=type===23?'color':'range';
         if(type!==23){
-          input.min=c[type].min;input.max=c[type].max;input.step=type===6?0.5:1;
+          input.min=c[key].min;input.max=c[key].max;input.step=type===6?0.5:1;
         }
         label.append(title,input);toolbar.append(label);
       }

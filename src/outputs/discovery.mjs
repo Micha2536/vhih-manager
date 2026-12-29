@@ -7,6 +7,7 @@ const sensors={
   267:['Leistung','power','W'],4:['Energie','energy','Wh']
 };
 function sensor(kind,a){
+  if(kind==='zwave'&&a.type===14)return [a.name,'opening'];
   if(kind==='bosch'){
     if(a.type===1&&a.editable)return;
     return [a.name,({5:'temperature',6:'temperature',7:'humidity',3:'power',4:'energy'})[a.type],
@@ -28,10 +29,10 @@ export function discovery(row,c,uid,writable){
   const base='vhih/'+uid+'/'+node.id;
   const configTopic='homeassistant/device/'+id+'/config';
   const components={};
-  const commandTopic=c?.[1]&&writable?base+'/set':null;
+  const commandTopic=kind!=='zwave'&&c?.[1]&&writable?base+'/set':null;
   const config={device:{identifiers:[id],name:node.name,manufacturer:'vHiH Manager',model:kind},
     origin:{name:'vHiH Manager'},state_topic:base+'/state',components};
-  if(kind==='mqtt'||kind==='bosch'||kind==='sonos'){
+  if(kind==='zwave'||kind==='mqtt'||kind==='bosch'||kind==='sonos'){
     config.availability=[{topic:'vhih/'+uid+'/availability'},{topic:base+'/availability'}];
     config.availability_mode='all';
   }
@@ -50,7 +51,16 @@ export function discovery(row,c,uid,writable){
     }
     return {configTopic,config,state,commandTopic:null,commands};
   }
-  if(c?.[1]){
+  if(kind==='zwave'){
+    for(const a of node.attributes.filter(a=>a.editable)){
+      const key='a'+a.id,dim=a.type===2,topic=base+'/set/'+a.id;
+      components[key]={name:a.name,unique_id:id+'_'+key,platform:dim?'number':'switch',
+        value_template:'{{ value_json.'+key+' }}',command_topic:writable?topic:base+'/readonly/'+a.id,
+        ...(dim?{min:0,max:100,step:1,unit_of_measurement:'%'}:{})};
+      if(a.current_value!=null)state[key]=dim?a.current_value:a.current_value?'ON':'OFF';
+      if(writable)commands.push({topic,instance:a.instance,volume:dim});
+    }
+  }else if(c?.[1]){
     const modes=[];
     const lamp={platform:'light',name:'Licht',unique_id:id+'_light',schema:'json',
       command_topic:commandTopic||base+'/readonly',retain:false,transition:false,qos:0};
@@ -110,10 +120,11 @@ export function discovery(row,c,uid,writable){
     if(!spec)continue;
     const [label,device_class,unit]=spec;
     const key='a'+a.id;
-    components[key]={name:a.name||label,unique_id:id+'_'+key,platform:a.type===25?'binary_sensor':'sensor',
+    const binary=a.type===25||(kind==='zwave'&&a.type===14);
+    components[key]={name:a.name||label,unique_id:id+'_'+key,platform:binary?'binary_sensor':'sensor',
       device_class,unit_of_measurement:unit,value_template:'{{ value_json.'+key+' }}'};
-    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=kind==='bosch'&&a.unit==='text'?a.data:a.type===25?(a.current_value?'ON':'OFF'):
-      a.type===11?Number(Math.pow(10,(a.current_value-1)/10000).toFixed(2)):a.current_value;
+    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=kind==='bosch'&&a.unit==='text'?a.data:binary?(a.current_value?'ON':'OFF'):
+      a.type===11&&kind!=='zwave'?Number(Math.pow(10,(a.current_value-1)/10000).toFixed(2)):a.current_value;
   }
   return {configTopic,config,state,commandTopic,commands};
 }
@@ -121,10 +132,10 @@ export function discovery(row,c,uid,writable){
 export function decode(payload,c,kind,position=false,volume=false){
   if(!Buffer.isBuffer(payload)||!payload.length||payload.length>1024)throw Error('Payload');
   const text=payload.toString().trim();
-  if(kind==='sonos'){
+  if(kind==='sonos'||kind==='zwave'){
     if(volume&&/^(?:100|[1-9]?[0-9])$/.test(text))return {2:Number(text)};
     if(!volume&&['ON','OFF'].includes(text))return {1:Number(text==='ON')};
-    throw Error('Sonos-Befehl');
+    throw Error('Ungültiger Schalt- oder Stellwert');
   }
   if(['motionblinds','velux'].includes(kind)){
     if(position&&/^(?:100|[1-9]?[0-9])$/.test(text))return {15:Number(text)};

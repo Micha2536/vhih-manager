@@ -15,7 +15,7 @@ export function startMqtt({settings,uid,runtime,monitor,client}){
   const selected=new Set(settings.ids);
   const writable=new Set(settings.write);
   const rows=new Map(entries.filter(r=>selected.has(r.node.id)).map(r=>[r.node.id,r]));
-  const inputs=[...rows.values()].filter(row=>['mqtt','bosch','sonos'].includes(row.kind));
+  const inputs=[...rows.values()].filter(row=>['mqtt','bosch','sonos','zwave'].includes(row.kind));
   const will=inputs.length?{topic:availability(uid),payload:'offline',...retained}:undefined;
   client??=connect({...options(settings.host,settings.port,uid),will});
   const availabilitySent=new Map(),initial=new Map();
@@ -50,8 +50,8 @@ export function startMqtt({settings,uid,runtime,monitor,client}){
       }
     }
     const online=row.node.state!==2;
-    const becameOnline=['mqtt','bosch','sonos'].includes(row.kind)&&online&&!availabilitySent.get(id);
-    if(['mqtt','bosch','sonos'].includes(row.kind))reportAvailability(id,online);
+    const becameOnline=['mqtt','bosch','sonos','zwave'].includes(row.kind)&&online&&!availabilitySent.get(id);
+    if(['mqtt','bosch','sonos','zwave'].includes(row.kind))reportAvailability(id,online);
     if(!online)return;
     client.publish(d.config.state_topic,JSON.stringify(d.state),{retain:false});
     // homee may still be subscribing when the first state is sent.

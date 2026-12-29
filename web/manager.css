@@ -196,3 +196,10 @@
   .dev:has(.sonosPlayer)>summary:after{width:22px;height:22px;line-height:20px;text-align:center;align-self:center}
   .dev:has(.sonosPlayer) .value{max-width:90px;white-space:normal}
 }
+.zwave .tile{background:#e2efff;color:#2858b8}
+#deviceEditor[data-module=zwave]{width:min(610px,95vw);max-height:92dvh}
+.waveAddress{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:12px}
+.waveAddress label{min-width:0}
+[data-module=zwave] #sourceFields .motorChoice{margin:8px 0}
+[data-module=zwave] .channelGroup:has(input:disabled){background:#f6f7fb}
+@media(max-width:440px){.waveAddress{grid-template-columns:1fr}}

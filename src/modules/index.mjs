@@ -10,12 +10,14 @@ import modbus from './modbus.mjs';
 import mqtt from './mqtt-input.mjs';
 import motion from './motionblinds.mjs';
 import {selectedSlots} from './bosch-fields.mjs';
+import zwave from './zwave.mjs';
+import {WaveError} from './zwave-client.mjs';
 import sonos,{SonosError} from './sonos.mjs';
 import bosch from './bosch.mjs';
 import {BoschError} from './bosch-client.mjs';
 import velux from './velux.mjs';
 const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
-const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch,sonos];
+const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch,sonos,zwave];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
 export function combine(hue,config,send,monitor,{mqttStateDir}={}){
@@ -33,6 +35,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       const node=new Node(device.name,id,def.profile,[]);
       if(def.image)node.image=def.image;
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
+      if(provider.id==='zwave')row.hihFields=new Set(def.attributes.map(p=>p.aid));
       if(provider.id==='sonos')row.hihFields=new Set(def.attributes.filter(p=>p.hih).map(p=>p.aid));
       if(provider.id==='bosch')row.hihFields=new Set(selectedSlots(device).map(i=>def.attributes[i].aid));
       if(provider.id==='velux'&&device.source.window)row.window=true;
@@ -96,7 +99,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         if(!field.type||attrIds.has(aid))throw Error('Attributkonflikt '+aid);
         attrIds.add(aid);
         const instance=field.instance??node.attributes.filter(a=>a.type===field.type).length;
-        const unknown=provider.id==='bosch'||provider.id==='modbus'||(provider.id==='mqtt'&&field.type!==1);
+        const unknown=provider.id==='zwave'||provider.id==='bosch'||provider.id==='modbus'||(provider.id==='mqtt'&&field.type!==1);
         const v=unknown?null:field.initial??0;
         const a=new Attribute(aid,id,instance,field.min??0,field.max,v,v,v??0,field.unit||'',field.step??1,field.writable?1:0,field.type,'');
         a.name=field.name;
@@ -106,7 +109,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         const commandMax=field.commandMax??a.maximum;
         const thermostat=device.module==='bosch'&&a.type===6;
         values[key]={min:thermostat?a.minimum:0,max:commandMax,value:v};
-        if(['mqtt','bosch','sonos'].includes(device.module))values[key].name=field.name;
+        if(['mqtt','bosch','sonos','zwave'].includes(device.module))values[key].name=field.name;
         if(field.channel!==undefined)values[key].channel=field.channel;
         const execute=(value,sender)=>ctx.enqueue(async()=>{
           if(!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');
@@ -146,7 +149,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       if(!route||route.id!==input.nodeId)return {status:409,error:'Gerät nicht verfügbar'};
       try{await route.execute(input.value,input.sender||'Panel');return {ok:true}}
       catch(err){
-        if(err instanceof SonosError||err instanceof BoschError||err instanceof VeluxError)return {status:409,error:err.message};
+        if(err instanceof WaveError||err instanceof SonosError||err instanceof BoschError||err instanceof VeluxError)return {status:409,error:err.message};
         if(err instanceof MotionError){
           const sent=err instanceof UnconfirmedMove;
           monitor.record(sent?'module':'error',(sent?'Fahrbefehl gesendet, Bestätigung fehlt · ':'MotionBlinds · ')+err.message,route.id);

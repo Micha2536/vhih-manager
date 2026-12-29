@@ -1,10 +1,10 @@
-# vHiH Manager · Alpha 7.19
+# vHiH Manager · Alpha 7.20
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
 ## Schnellstart direkt von GitHub
 
-Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#update-von-alpha-1-bis-713).
+Für eine **Neuinstallation auf Raspberry Pi OS 64 Bit** (Bookworm oder Trixie) öffne ein Terminal im gewünschten übergeordneten Ordner. Der Befehl legt dort `vhih-manager` an. Wenn der Manager schon installiert ist, gehe zum [Git-Update](#update-mit-git) oder zum [Archiv-Update](#archiv-update).
 
 Für den Download brauchst du kein GitHub-Konto. Für HiH und den späteren Parallelbetrieb kopiere den ganzen Block ins Terminal. Für reinen MQTT-Betrieb ersetze die letzte Zeile durch `bash install.sh --mqtt`.
 
@@ -62,15 +62,15 @@ Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von
 
 Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusmeldungen werden getrennt. Das Panel kann weiterhin alle Geräte bedienen. Beim Wechsel des Wegs können alte Einträge in homee bestehen bleiben. Die internen IDs und Regeln in homee werden nicht automatisch verschoben.
 
-## Update von Alpha 1 bis 7.13
+## Archiv-Update
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.19.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.20.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.19.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.20.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.19.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.20.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -103,6 +103,7 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete. Bei einem abge
 Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbeiten** öffnest du die Einstellungen eines Geräts. **← Alle Module** führt zurück zur Übersicht. Über **＋** auf der Kachel legst du direkt ein Gerät an. Bei Hue übernimmt die Bridge die Geräte automatisch. Im aufgeklappten Geräteeintrag kannst du einen eigenen Anzeigenamen vergeben. Der Name in der Hue-App bleibt erhalten.
 
 - **Philips Hue** · Auf `/hue` die lokale IP der physischen Hue Bridge speichern, die Link-Taste drücken und koppeln. Danach den Dienst starten oder neu starten. Die übernommenen Lampen, Räume, optionalen Zonen, unterstützten Taster und Sensoren erscheinen automatisch. Helligkeit, Farbe und Weißtemperatur stehen je nach Ausstattung zur Verfügung. Panel, Ereignisabruf mit Ruheprüfung, Live-Log und Diagnose stammen aus dem Hue-Projekt.
+- **Z-Wave JS UI** · [Geräte vom vorhandenen Server übernehmen](#z-wave-js-ui).
 - **Sonos** · [Räume suchen und steuern](#sonos).
 - **Bosch Smart Home** · [Controller koppeln und Geräte auswählen](#bosch-smart-home).
 - **Shelly** · Schalter und Steckdosen ab Gen 2 mit lokaler RPC-Schnittstelle ohne Passwort. Pro Shelly wird ein Gerät mit einzeln schaltbaren Kanälen angelegt. Der Manager fragt den Zustand alle zehn Sekunden ab.
@@ -112,6 +113,22 @@ Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbei
 - [homee-Tool öffnen ↗](http://homee-tool.de/)
 
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
+
+### Z-Wave JS UI
+
+Der Manager verbindet sich mit einer laufenden Z-Wave JS UI. Der USB-Stick bleibt bei dieser Installation. Dort lernst du Geräte an und verwaltest das Funknetz. Für den Import sind weder ein zweiter Treiber noch Home Assistant oder ein MQTT-Broker nötig.
+
+1. In Z-Wave JS UI unter **Einstellungen → Home Assistant** den [WS Server aktivieren](https://github.com/zwave-js/zwave-js-ui/blob/master/docs/homeassistant/homeassistant-official.md) und die Einstellungen speichern. Der [Z-Wave JS Server](https://github.com/zwave-js/zwave-js-server) verwendet standardmäßig TCP 3000. Bei Docker muss der Port vom Manager aus erreichbar sein.
+2. Unter **Module → Z-Wave JS UI → ＋ Geräte anlegen** die private IPv4-Adresse des Servers und seinen WS-Port eintragen. Bei beiden Diensten auf demselben Pi im Host-Netz die LAN-IP des Pi verwenden. Die Verbindung nutzt unverschlüsseltes `ws://` ohne Anmeldung. Den Port nur im vertrauenswürdigen Heimnetz freigeben.
+3. **Geräte abrufen** anklicken. Die Liste zeigt Node-ID, vorgeschlagenes Profil und erkannte Attribute. Bereits angelegte Knoten sind markiert. Fehlende Werte bei batteriebetriebenen Geräten können ein noch laufendes Interview bedeuten. Nach dem Aufwecken erneut abrufen.
+4. Geräte auswählen, eindeutige Namen vergeben und Übertragungsweg wählen. Unter **Anbindung** lassen sich HiH und MQTT Discovery aktivieren. Für MQTT-Befehle zusätzlich die Schreibfreigabe setzen. Die Zuordnung gilt für die aktuelle Auswahl.
+5. Unter **Geräte** zuerst einen Schalter prüfen. In Z-Wave JS UI schalten und die Rückmeldung im Manager kontrollieren. Danach den Rückweg testen.
+
+![Z-Wave JS UI mit Beispieldaten](docs/zwave.png)
+
+Die erste Version unterstützt binäre Schalter, Dimmer, Tür- und Fensterkontakte, Bewegung, Temperatur, Luftfeuchte, Helligkeit, Batterie, Leistung und Energie, soweit die passenden Z-Wave-Werte vorliegen. Die Kanäle bleiben als Instanzen in einem Gerät. Für Thermostate, Türschlösser, Antriebe und herstellerspezifische Funktionen gibt es noch keine eigene Steuerung. Unterstützte Messwerte solcher Geräte können trotzdem erscheinen.
+
+Bei Verbindungsverlust versucht der Manager nach fünf Sekunden erneut, das Gateway zu erreichen. Er prüft Home-ID, Node-ID, verfügbare Modellkennungen und die gespeicherten Funktionen. Nach dem Ersetzen eines Geräts im Funknetz die Zuordnung prüfen, da ein baugleiches Ersatzgerät dieselben Modellkennungen haben kann. Eine neue IP lässt sich unter **Bearbeiten** pro Gerät speichern. Die Integration wurde mit einem simulierten Server getestet.
 
 ### Sonos
 

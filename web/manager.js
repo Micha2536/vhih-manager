@@ -110,7 +110,7 @@
     editor.dataset.module=module;
     route.parentElement.hidden=module==='hue';
     extra?.dispose?.();
-    const motor=module==='sonos'||module==='bosch'||module==='motionblinds'||module==='velux';
+    const motor=module==='zwave'||module==='sonos'||module==='bosch'||module==='motionblinds'||module==='velux';
     input('name').parentElement.hidden=motor&&!editing;
     input('name').disabled=motor&&!editing;
     const submit=form.querySelector('[type=submit]');
@@ -274,11 +274,11 @@
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
       svg.setAttribute('class','i');
       const use=document.createElementNS(svg.namespaceURI,'use');
-      use.setAttribute('href',hue?'#layers':m.id==='sonos'?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
+      use.setAttribute('href',hue?'#layers':m.id==='zwave'?'#net':m.id==='sonos'?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
       svg.append(use);icon.append(svg);
       const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
-      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='sonos'?'Räume':m.id==='bosch'?'Geräte':m.name)+' anlegen',
+      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='sonos'?'Räume':['zwave','bosch'].includes(m.id)?'Geräte':m.name)+' anlegen',
         ()=>hue?document.querySelector('button[data-view=settings]').click():add(m.id),hue?'primary':'');
       const heading=el('h2',m.name);
       if(m.id==='velux')heading.append(el('span','Fenster · Beta','windowBeta'));
@@ -306,6 +306,7 @@
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
         if(m.id==='demo_default')badge.dataset.virtual='1';
+        if(m.id==='zwave')info.append(el('small','Node '+device.source.nodeId+' · Profil '+device.source.profile+' · '+device.source.points.length+' Attribute'));
         if(m.id==='mqtt')info.append(el('small',device.source.availability?
           'Erreichbarkeit über '+device.source.availability.topic:'Erreichbarkeit über Broker'));
         if(['modbus','mqtt'].includes(m.id))info.append(el('small',(m.id==='modbus'?'Unit '+device.source.unit:'Port '+device.source.port)+' · Profil '+(device.source.profile??'automatisch')+' · '+device.source.points.length+' Attribute'));
