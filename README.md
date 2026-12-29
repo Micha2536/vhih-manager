@@ -1,4 +1,4 @@
-# vHiH Manager · Alpha 7.20
+# vHiH Manager · Alpha 7.25
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
@@ -16,7 +16,7 @@ cd vhih-manager &&
 bash install.sh
 ```
 
-Der Installer fragt vor der Installation fehlender Docker-Pakete nach. Starte ihn als normaler Benutzer. Falls der Build abbricht, kannst du im Projektordner mit `bash install.sh` fortfahren.
+Der Installer fragt vor der Installation fehlender Docker-Pakete nach. Starte ihn als normaler Benutzer. Nach dem Start des Managers kannst du bei angeschlossenem USB-Stick auch [Z-Wave JS UI einrichten](#z-wave-js-ui). Falls der Build abbricht, kannst du im Projektordner mit `bash install.sh` fortfahren.
 
 1. Öffne die am Ende angezeigte **Panel-Adresse** im Browser. Der Standardport ist `8100`. Bei belegten HiH-Ports kann der Manager über Ethernet eine eigene IP erhalten.
 2. Zeige im Projektordner mit `cat data/access.json` die Zugangsdaten an. Melde dich im Panel als `admin` mit dem Passwort aus dem Feld `admin` an. Für HiH verwendest du `homee` und das Passwort aus dem Feld `homee`. Halte beide Passwörter privat.
@@ -51,6 +51,17 @@ bash install.sh
 
 ![Modulübersicht mit Testlicht](docs/manager.png)
 
+## vHiH-Expertenmodus
+
+Wähle beim Anlegen im Modul den Übertragungsweg **homee in homee** und anschließend **vHiH-Expertenmodus**. Die Vorschau speichert noch nichts. Bei bestehenden Geräten öffnest du den Editor unter **Geräte → Gerät aufklappen → vHiH-Expertenmodus**. Auch automatisch erkannte Hue-Geräte kannst du dort anpassen.
+
+- Gib dem Gerät für homee einen eigenen Namen, ein Symbol und ein Node-Profil. Der Suchdialog enthält die 381 Attributtypen, 146 Profile und 80 Node-Symbole des vorliegenden homee-Katalogs sowie das Standardsymbol. Suche nach Namen, ID oder Symbolkennung. Weitere Typen und Profile lassen sich als Zahl, Symbole als `nodeicon_…` eingeben. Du kannst auch eine Profil-ID eingeben. Welche Profile die App darstellt, hängt von den gewählten Attributen ab.
+- Aktiviere die gewünschten Attribute und benenne sie. Die Liste enthält die vom Modul bereitgestellten Funktionen. Die Attribut-ID bleibt erhalten. Wähle den homee-Attributtyp aus der Liste oder gib eine eigene Typ-ID ein. Die Einheit ist frei wählbar (% und °C im Klartext). Die Werte und Grenzen werden nicht umgerechnet. Bei gleichem Typ erhalten die Attribute unterschiedliche Instanzen. Für **editable 1** ist ein passendes Steuerziel erforderlich. **editable 0** sperrt Schreibbefehle.
+- **Statusquelle** bestimmt den angezeigten Ist- und Sollwert. **Steuerziel** bestimmt den Empfänger eines homee-Befehls. **Nur lesen** sperrt Befehle für dieses vHiH-Attribut. Zur Auswahl stehen Kanäle desselben Geräts mit gleichem Typ, gleicher Einheit und gleichem Wertebereich.
+- Beispiel für einen Shelly mit zwei Relais. Wählst du Kanal 0 als Quelle und Kanal 1 als Ziel, schaltet homee Kanal 1. Die Anzeige folgt weiterhin Kanal 0. Für die direkte Rückmeldung wähle auf beiden Seiten denselben Kanal.
+- Mit **Modulvorgabe** und anschließendem Speichern entfernst du die eigene Zuordnung. Prüfe vor dem Speichern vorhandene Automationen. Der Dienst startet neu. Lokale Bedienung und MQTT verwenden weiterhin die ursprünglichen Modulkanäle.
+
+
 ## Parallelbetrieb einrichten
 
 Starte bei einer Neuinstallation mit dem [Schnellstart](#schnellstart-direkt-von-github) und der Standardoption `bash install.sh`. Für parallelen Betrieb neben einer weiteren HiH-Bridge müssen TCP 7681 und UDP 15263 auf einer eigenen IP erreichbar sein. Der Installer prüft die Ports und kann über Ethernet Macvlan einrichten. Für eine bereits mit `--mqtt` eingerichtete Installation bei Portkonflikten zuerst `bash install.sh --macvlan` auf einem geeigneten Ethernet-Host verwenden.
@@ -66,11 +77,11 @@ Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusm
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.20.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.25.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.20.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.25.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +93,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.20.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.25.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -103,8 +114,9 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete. Bei einem abge
 Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbeiten** öffnest du die Einstellungen eines Geräts. **← Alle Module** führt zurück zur Übersicht. Über **＋** auf der Kachel legst du direkt ein Gerät an. Bei Hue übernimmt die Bridge die Geräte automatisch. Im aufgeklappten Geräteeintrag kannst du einen eigenen Anzeigenamen vergeben. Der Name in der Hue-App bleibt erhalten.
 
 - **Philips Hue** · Auf `/hue` die lokale IP der physischen Hue Bridge speichern, die Link-Taste drücken und koppeln. Danach den Dienst starten oder neu starten. Die übernommenen Lampen, Räume, optionalen Zonen, unterstützten Taster und Sensoren erscheinen automatisch. Helligkeit, Farbe und Weißtemperatur stehen je nach Ausstattung zur Verfügung. Panel, Ereignisabruf mit Ruheprüfung, Live-Log und Diagnose stammen aus dem Hue-Projekt.
-- **Z-Wave JS UI** · [Geräte vom vorhandenen Server übernehmen](#z-wave-js-ui).
+- **Z-Wave JS UI** · [Server einrichten oder vorhandenen Server verwenden](#z-wave-js-ui).
 - **Sonos** · [Räume suchen und steuern](#sonos).
+- **Bosch Home Connect** · [Hausgeräte über das Home-Connect-Konto überwachen](#bosch-home-connect).
 - **Bosch Smart Home** · [Controller koppeln und Geräte auswählen](#bosch-smart-home).
 - **Shelly** · Schalter und Steckdosen ab Gen 2 mit lokaler RPC-Schnittstelle ohne Passwort. Pro Shelly wird ein Gerät mit einzeln schaltbaren Kanälen angelegt. Der Manager fragt den Zustand alle zehn Sekunden ab.
 - **Testlicht** · Virtueller Schalter und Dimmer ohne Hardware. Die Spalte „Manuell angelegte Geräte“ dient der Verwaltung. Schalten und Dimmen erfolgt unter „Geräte“.
@@ -114,7 +126,45 @@ Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbei
 
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
 
+### Bosch Home Connect
+
+Programmfortschritt ist ein schreibgeschützter Dimmwert (Typ 2, 0–100 %). Restlaufzeit (Typ 214) gibt die auf volle Minuten aufgerundete Restzeit an. Auch MQTT meldet diese Werte numerisch. Alte Standard-Textfelder wechseln mit dem Update auf die neuen Typen. Die IDs bleiben erhalten. Falls du früher eines der beiden Felder mit einer anderen Textquelle vertauscht hast, wird die nicht mehr kompatible Verknüpfung auf die eigene Quelle zurückgesetzt. Bitte prüfe in diesem Fall die Zuordnung vor dem Einsatz in Automationen.
+
+Im vHiH-Expertenmodus stehen zusätzlich die vom Manager beobachteten einfachen Werte aus Status, aktiven Programmoptionen und STATUS-/NOTIFY-Ereignissen als Textquellen zur Wahl. Nach dem Eintreffen neuer Werte den Dialog erneut öffnen. Die Auswahl der homee-Typen ändert weder die API-Berechtigungen noch den Datentyp der Quelle. Für **Backofen und Geschirrspüler** verwendet der Manager bei HiH ab Alpha 7.25 das am Backofen getestete Profil **2000** mit Standardsymbol. Alle vier Attribute sind schreibgeschützt.
+
+| Anzeige | homee-Typ | Einheit | Instanz |
+|---|---:|---|---:|
+| Betriebszustand | 45 | text | 0 |
+| Tür | 45 | text | 1 |
+| Programmfortschritt | 3 | % | 0 |
+| Restlaufzeit | 214 | min | 0 |
+
+Typ 3 zeigt hier den Fortschritt in Prozent an. Verwende diesen Wert weder als Leistung noch für Energieberechnungen. Im Manager bleibt die Quelle Typ 2. Die bestehende Zuordnung mit Profil 6002 wird beim Laden auf die vier Angaben umgestellt. Der Gerätename und zusätzlich gewählte Quellen bleiben erhalten. Bei bisherigen Profilen 0 und 2000 wird der Standardfortschritt auf Typ 3 umgestellt, Profil 0 auf 2000. Neue manuelle Änderungen bleiben möglich. **Modulvorgabe** stellt die vier Werte wieder her.
+
+Diese erste Version liest Hausgeräte aus der Home-Connect-Cloud. Der Bosch Smart Home Controller bleibt ein separates lokales Modul. Der Manager startet und beendet keine Programme.
+
+1. Registriere eine Anwendung im [Home Connect Developer Portal](https://developer.home-connect.com/) für dein Home-Connect-Konto. Wähle den [OAuth Device Flow](https://api-docs.home-connect.com/authorization/) für einen öffentlichen Client ohne Client-Secret. Verwende den Produktivzugang für echte Hausgeräte.
+2. Unter **Module → Bosch Home Connect → Hausgeräte anlegen** die Client-ID eintragen und **Konto verbinden** wählen. Öffne den angezeigten Link, gib den Freigabecode ein und bestätige den Lesezugriff bei Home Connect. Lasse das Panel währenddessen geöffnet. Die Freigabe gilt für ein gemeinsames Konto. Der Manager speichert Tokens in `data/homeconnect.json`. Behandle diese Datei und Sicherungen vertraulich.
+3. **Hausgeräte abrufen**, Geräte markieren und Namen festlegen. Wähle den Ausgabeweg. Für HiH lassen sich die Attribute im Expertenmodus auswählen. Die Vorschau zeigt das vorgesehene HiH-Profil.
+4. Überprüfe unter **Geräte** den Betriebszustand. Tür, Programmfortschritt und Restzeit werden angezeigt, soweit das Gerät sie meldet. Ein Strich steht für fehlende Werte. Der Manager lädt den Status beim Verbindungsaufbau und hört anschließend auf [Ereignisse](https://api-docs.home-connect.com/events). Bei Ausfällen erfolgt ein erneuter Verbindungsversuch mit Wartezeit. Für MQTT Discovery gibt es ausschließlich Sensoren.
+
 ### Z-Wave JS UI
+
+Unter **Module → Z-Wave JS UI → Anlernen, entfernen oder übernehmen** die Serveradresse prüfen. **Gerät anlernen** oder **Gerät entfernen** wählen und auf „Controller bereit“ warten. Erst dann die Taste am Gerät laut Hersteller betätigen. Der Manager zeigt die vom Controller gemeldete Node-ID an. Ein Stopp allein bestätigt keine Änderung. Nach 60 Sekunden fordert der Manager den Abbruch an. Für S2 mit PIN direkt Z-Wave JS UI verwenden. Ohne Verschlüsselung nur für Altgeräte wählen.
+
+Nach dem Anlernen auf das Interview warten, **Geräte abrufen** und das Gerät übernehmen. Beim Entfernen gilt die Exklusion für das nächste am Gerät ausgelöste Verfahren, auch bei fremden Netzen. Gespeicherte Manager-Einträge separat prüfen und vor Wiederverwendung einer Node-ID bereinigen.
+
+
+**Vorhandener Server** · Wenn Z-Wave JS UI schon läuft, verwende diesen Server direkt. Der Installer prüft typische Namen und Images laufender und gestoppter Container, den gleichnamigen Dienst und die TCP-Ports 8091 und 3000. Bei einem Treffer überspringt er die Installation. Eigene Installationen unter anderen Namen und Ports oder auf anderen Rechnern können unerkannt bleiben. Verwende einen Stick immer nur mit einem Treiber.
+
+**Neuer Server auf dem Pi** · Stecke den Stick vor der interaktiven Installation ein. Der Installer zeigt die seriellen Geräte an. Wähle ausschließlich den passenden freien Z-Wave-Stick. Enter überspringt die Einrichtung. Bei einem bereits installierten Manager kannst du den Dialog im Projektordner mit `bash install.sh --zwave` separat aufrufen.
+
+- **j** installiert Z-Wave JS UI direkt als eigenen Docker-Container. Das Image ist auf Version 11.28.1 festgelegt. Die Einstellungen liegen im unabhängigen Docker-Volume `vhih-zwave-store`. Sichere dessen Inhalt separat, insbesondere die Netzwerkschlüssel. Das normale Manager-Backup umfasst dieses Volume nicht.
+- **p** richtet nach Bestätigung einen systemweiten systemd-Pfadwächter mit einem festen Installationsbefehl ein. Der ausgewählte Stick und die IP stehen im Dienst. Danach unter **Module → Z-Wave JS UI → Geräte anlegen → Z-Wave JS UI installieren** die Installation anfordern. Das Panel erhält keinen Docker-Socket. Die Bestätigung im Panel belegt nur die Anforderung. Den Verlauf zeigt `sudo journalctl -u vhih-zwave.service -n 40`. Mit `sudo systemctl disable --now vhih-zwave.path` lässt sich die Freigabe abschalten. Der Helfer setzt systemd, /usr/bin/docker und einen Projektpfad ohne Leer- oder Sonderzeichen voraus.
+
+Öffne nach dem Download **Z-Wave JS UI öffnen** oder http://PI-IP:8091/ mit der angezeigten LAN-IP des Pi. Richte die Anmeldung ein, wähle unter Z-Wave den Anschluss `/dev/zwave` und konfiguriere das Funknetz. Für ein bestehendes Netz dessen Schlüssel übernehmen. Beachte die [offizielle Ersteinrichtung](https://github.com/zwave-js/zwave-js-ui/blob/master/docs/getting-started/quick-start.md). Reserviere die Pi-IP im Router. Gib die Ports nur im vertrauenswürdigen Heimnetz frei. Bei einem Manager im Macvlan ist der Docker-Host über seine LAN-IP üblicherweise nicht direkt erreichbar. Nutze dort einen externen Z-Wave-Server oder richte einen separaten Netzpfad zum Host ein.
+
+**Verbindung zum Manager**
 
 Der Manager verbindet sich mit einer laufenden Z-Wave JS UI. Der USB-Stick bleibt bei dieser Installation. Dort lernst du Geräte an und verwaltest das Funknetz. Für den Import sind weder ein zweiter Treiber noch Home Assistant oder ein MQTT-Broker nötig.
 

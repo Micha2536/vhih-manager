@@ -6,14 +6,21 @@ if [[ $(uname -s) != Linux ]]; then echo "Für Linux mit Docker Engine und Compo
 if [[ $(id -u) == 0 ]]; then echo "Bitte als normaler Benutzer mit Docker-Zugriff starten."; exit 1; fi
 . ./dependencies.sh
 . ./network.sh
+. ./zwave-host.sh
+. ./zwave-install.sh
 case "${1:-}" in
   --macvlan) (( $# <= 4 )) || fail "Aufruf: bash install.sh --macvlan [auto | IP [Interface [Gateway]]]";;
-  --mqtt|--test-ports|--host|'') (( $# <= 1 )) || fail "Zu viele Argumente";;
-  *) fail "Aufruf: bash install.sh [--mqtt | --test-ports | --host | --macvlan [auto | IP [Interface [Gateway]]]]";;
+  --zwave|--mqtt|--test-ports|--host|'') (( $# <= 1 )) || fail "Zu viele Argumente";;
+  *) fail "Aufruf: bash install.sh [--zwave | --mqtt | --test-ports | --host | --macvlan [auto | IP [Interface [Gateway]]]]";;
 esac
 check_host
 prepare_docker
 check_toolchain
+if [[ ${1:-} == --zwave ]]; then
+  [[ -d data && -f .env ]] || fail "Zuerst den Manager mit bash install.sh installieren."
+  zui_offer
+  exit 0
+fi
 if [[ ! -e .env ]]; then
   port=${PANEL_PORT:-8100}
   [[ $port =~ ^[1-9][0-9]{3,4}$ ]] && ((port>=1024 && port<65536 && port!=7681)) || { echo "Ungültiger Panel-Port"; exit 1; }
@@ -114,3 +121,4 @@ echo "Panel: http://${address:-localhost}:$port/"
 echo "Anmeldedaten für Panel (admin) und homee (homee) anzeigen:"
 echo "  cat \"$PWD/data/access.json\""
 echo "Im Manager ein Modul einrichten und unter Anbindung den Weg zu homee wählen."
+if [[ -t 0 && ! -f data/zwave-prepared ]]; then zui_offer; fi

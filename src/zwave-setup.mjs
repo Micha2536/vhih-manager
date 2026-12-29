@@ -6,6 +6,7 @@ import {changeDevice} from './catalog.mjs';
 export function waveSetup(find=scanWave){
   let scan,busy=false;
   return {
+    invalidate(){scan=null},
     async search({host,port}={}){
       address({host,port});
       if(busy)throw new WaveError('Z-Wave-Abfrage läuft bereits.');

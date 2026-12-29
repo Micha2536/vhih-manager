@@ -3,8 +3,8 @@
 const el=id=>document.getElementById(id);
 
 el('portCheck').href='http://'+location.hostname+':7681/vhih-check';
-const moduleKinds=['zwave','sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
-const names={zwave:'Z-Wave JS UI',sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
+const moduleKinds=['homeconnect','zwave','sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
+const names={homeconnect:'Bosch Home Connect',zwave:'Z-Wave JS UI',sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
 const labels={6:'Solltemperatur',7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
 const directions={module:'Module',panel:'Panel → Hue',in:'Hue → homee',out:'homee → Hue',ack:'Hue bestätigt',hue:'Hue ohne Client',system:'System',error:'Fehler'};
 const states={paused:'Pausiert',present:'Im Bestand',missing:'Fehlt im Abruf',offline:'Unerreichbar'};
@@ -208,7 +208,7 @@ function drawDevices(){
   const q=el('deviceSearch').value.toLowerCase().trim(), filter=el('deviceFilter').value;
   const list=el('deviceList');
   const results=devices.filter(d=>(!filter||(filter==='hue'?!moduleKinds.includes(d.kind):filter==='problem'?d.status!=='present':d.kind===filter))&&
-    [d.name,d.id,d.rid,...Object.values(d.pins),...d.attrs.flatMap(a=>[a.id,a.name,labels[a.type]])].join(' ').toLowerCase().includes(q));
+    [d.name,d.expert?.name,d.id,d.rid,...Object.values(d.pins),...d.attrs.flatMap(a=>[a.id,a.name,labels[a.type]])].join(' ').toLowerCase().includes(q));
   el('deviceCount').textContent=results.length+' von '+devices.length+' Geräten · '+results.reduce((n,d)=>n+d.attrs.length,0)+' Attribute';
   const keep=new Set();
   for(const d of results){
@@ -242,20 +242,31 @@ function drawDevices(){
     const body=card.lastChild;
     const more=field('details','','boschMore');
     more.open=!!body.querySelector('.boschMore[open]');
-    more.append(field('summary','Weitere Bosch-Werte ('+extra+') · ohne HiH'));
+    more.append(field('summary','Weitere Modulwerte ('+extra+') · ohne HiH'));
     body.replaceChildren(field('small','Profil '+d.profile+(moduleKinds.includes(d.kind)?' · Modul-ID ':' · Hue-ID ')+(d.rid||'offen')));
+    if(d.expert)body.append(field('small','vHiH · '+d.expert.name+' · Profil '+d.expert.profile));
     if(moduleKinds.includes(d.kind)||d.rid){
       const edit=field('button','Bearbeiten');
       edit.onclick=()=>document.dispatchEvent(new CustomEvent('edit-device',{detail:d}));
       body.append(edit);
+      if(d.output==='hih'){
+        const expert=field('button','vHiH-Expertenmodus','exOpen');
+        expert.onclick=()=>document.dispatchEvent(new CustomEvent('expert-device',{detail:d}));
+        body.append(expert);
+      }
     }
     for(const a of d.attrs){
-      if(d.kind==='sonos'&&a.type===1&&a.instance>1)continue;
+      if(!d.expert&&d.kind==='sonos'&&a.type===1&&a.instance>1)continue;
       const row=field('div','','attr');
       const info=field('div',a.name||labels[a.type]||'Attribut');
       info.append(field('small','#'+a.id+' · Typ '+a.type+' · Instanz '+a.instance+(a.min!=null?' · Bereich '+a.min+' bis '+a.max:'')+(a.editable?' · steuerbar':'')));
       if(d.pins[a.id])info.append(field('small','Dienst '+d.pins[a.id]));
       if(a.target!==a.value)info.append(field('small','Sollwert '+value({...a,value:a.target})));
+      if(d.kind==='homeconnect'&&a.type===2&&!a.editable&&!a.display){
+        const bar=field('progress','','applianceProgress');
+        bar.max=100;bar.value=a.value;bar.setAttribute('aria-label',a.name);
+        info.append(bar);
+      }
       row.append(info,field('b',value(a)));
       (a.hih===false?more:body).append(row);
     }

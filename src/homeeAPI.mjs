@@ -155,7 +155,7 @@ export default class HomeeAPI extends EventEmitter {
       const unit=a.unit==='°C'||a.unit==='%'?encodeURIComponent(a.unit):a.unit;
       return {...a,unit,editable:a.editable===1?1:0,last_value:a.last_value??0};
     }
-    if(a.type!==195)return a;
+    if(a.type!==195||this.plans?.has(a.node_id))return a;
     const type=this.motionTypes?.get(a.node_id);
     if(type===3)return {...a,type,name:'Accuspannung',unit:'V'};
     if(type!==45)return a;
@@ -164,6 +164,11 @@ export default class HomeeAPI extends EventEmitter {
     return {...a,type,name:'Accuspannung',unit:'text',data};
   }
   hihNode(node){
+    const plan=this.plans?.get(node.id);
+    if(plan){
+      const virtual=plan.inventory(node);
+      return {...virtual,attributes:virtual.attributes.map(a=>this.hihAttribute(a))};
+    }
     const fields=this.hihFields?.get(node.id);
     if(fields)return {...node,attributes:node.attributes.filter(a=>fields.has(a.id)).map(a=>this.hihAttribute(a))};
     return this.motionTypes?.has(node.id)
@@ -171,10 +176,18 @@ export default class HomeeAPI extends EventEmitter {
   }
   send(event) {
     if(typeof event==='string')event=JSON.parse(event);
+    const plan=this.plans?.get(event.attribute?.node_id);
+    if(plan){
+      for(const a of plan.events(event.attribute))this.broadcast({...event,attribute:this.hihAttribute(a)});
+      return;
+    }
     const fields=this.hihFields?.get(event.attribute?.node_id);
     if(fields&&!fields.has(event.attribute.id))return;
     const value=event.attribute?{...event,attribute:this.hihAttribute(event.attribute)}:
       event.node?{...event,node:this.hihNode(event.node)}:event;
+    this.broadcast(value);
+  }
+  broadcast(value){
     const data=JSON.stringify(value);
     let toolData;
     for(const ws of this.wss.clients){
@@ -184,7 +197,8 @@ export default class HomeeAPI extends EventEmitter {
       ws.send(toolData);
     }
   }
-  setNodes(nodes,motionTypes=new Map(),hihFields=new Map()) {
+  setNodes(nodes,motionTypes=new Map(),hihFields=new Map(),plans=new Map()) {
+    this.plans=plans;
     this.hihFields=hihFields;
     this.motionTypes=motionTypes;
     this.nodes = nodes;

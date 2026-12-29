@@ -1,3 +1,8 @@
+import * as catalog from './homee-catalog.mjs';
+import {wavePair} from './zwave-pair.mjs';
+import {homeConnect,ConnectError} from './homeconnect.mjs';
+import {waveHost} from './zwave-host.mjs';
+import {configureExperts} from './expert.mjs';
 import {templates,profiles,formats} from './modules/modbus-profiles.mjs';
 import {normalize,busTypes} from './modules/sources.mjs';
 import {readBus} from './modules/modbus.mjs';
@@ -29,13 +34,14 @@ import {checkHomeePorts} from './ports.mjs';
 import {withdraw} from './outputs/mqtt.mjs';
 const {config,creds,identity}=init();
 const port=Number(process.env.PANEL_PORT||8100);
-const zwave=waveSetup(),bosch=boschSetup(),sonos=sonosSetup();
+const appliances=homeConnect(),zui=waveHost();
+const zwave=waveSetup(),manageWave=wavePair(zwave.invalidate),bosch=boschSetup(),sonos=sonosSetup();
 let boschScanning=false;
 const motion=motionSetup(),velux=veluxSetup();
 let searching,scanning=false,veluxScanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
-const files={'/zwave.js':'text/javascript','/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
+const files={'/homeconnect.js':'text/javascript','/expert.js':'text/javascript','/zwave.js':'text/javascript','/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
   '/panel.css':'text/css','/monitor.css':'text/css','/bridge.svg':'image/svg+xml'};
 const basic='Basic '+Buffer.from('admin:'+creds.admin).toString('base64');
 
@@ -45,7 +51,18 @@ function start(){
   wanted=true;
   const proc=fork(new URL('./worker.mjs',import.meta.url),[],{execArgv:[]});
   child=proc;
-  proc.on('message',({id,data})=>waiting.get(id)?.(data));
+  const session=new AbortController();
+  proc.once('exit',()=>session.abort());
+  proc.on('message',({id,data,watch})=>{
+    if(!watch)return waiting.get(id)?.(data);
+    for(const d of config.devices||[]){
+      if(!d.enabled||d.module!=='homeconnect')continue;
+      const {haId}=d.source;
+      appliances.watch(haId,session.signal,state=>{
+        if(proc.connected)proc.send({view:'appliance',command:{haId,state}},()=>{});
+      }).catch(()=>console.error('Home Connect · Überwachung unterbrochen'));
+    }
+  });
   proc.on('error',err=>console.error('Bridge-Prozess',err.code));
   proc.on('exit',()=>{
     child=null;
@@ -74,7 +91,7 @@ function workerRequest(view,command){
   });
 }
 function publicConfig(){
-  return {output:config.output||{mode:"hih"},ip:config.ip,paired:paired(config),canStart:runnable(config),...publicModules(config),zone:config.zone,
+  return {waveHost:zui.status(),homeConnectPaired:appliances.paired(),output:config.output||{mode:"hih"},ip:config.ip,paired:paired(config),canStart:runnable(config),...publicModules(config),zone:config.zone,
     abfrageintervall:config.abfrageintervall,state:child?'active':wanted?'activating':'inactive'};
 }
 async function api(req,res){
@@ -123,7 +140,7 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/zwave/search','/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/homeconnect/pair','/api/homeconnect/search','/api/zwave/install','/api/zwave/manage','/api/zwave/search','/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
   let raw='';
@@ -133,6 +150,17 @@ async function api(req,res){
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if(path==='/api/zwave/manage'){
+    try{return json(manageWave(input))}
+    catch(e){return error(e instanceof WaveError?e.message:'Z-Wave-Vorgang fehlgeschlagen.',409)}
+  }
+  if(path==='/api/zwave/install'){
+    try{return json(zui.install())}catch(e){return error(e.code?'Installationsanforderung fehlgeschlagen.':e.message)}
+  }
+  if(path==='/api/homeconnect/pair'||path==='/api/homeconnect/search'){
+    try{return json(path.endsWith('/pair')?await appliances.authorize(input):await appliances.search())}
+    catch(e){return error(e instanceof ConnectError?e.message:'Home Connect nicht erreichbar. Internet und Freigabe prüfen.',502)}
+  }
   if(path==='/api/zwave/search'){
     try{return json(await zwave.search(input))}
     catch(e){return error(e instanceof WaveError?e.message:'Z-Wave-Abfrage fehlgeschlagen.',502)}
@@ -243,10 +271,19 @@ async function api(req,res){
     }
     if(path==='/api/modules'){
       if(input?.revision!==(config.revision||0))return error('Liste wurde geändert. Bitte neu laden.',409);
-      let updated,commit;
+      let updated,commit,hue;
       try{
-        if(input.module==='hue'&&input.action==='edit'){
+        if(input.action==='expert'){
+          updated=structuredClone(config);
+          updated.revision=(config.revision||0)+1;
+          if(!config.devices?.some(d=>d.id===input.id)){
+            hue=(await workerRequest('devices'))?.devices?.find(d=>d.id===input.id&&d.rid&&d.rid===input.rid);
+            if(!hue)throw Error('Hue-Gerät nicht verfügbar. Bitte Liste aktualisieren.');
+          }
+        }else if(input.module==='hue'&&input.action==='edit'){
           updated=renameHue(config,input,await workerRequest('devices'));
+        }else if(input.module==='homeconnect'&&input.action==='add'){
+          updated=appliances.prepare(config,input);
         }else if(input.module==='zwave'&&input.action==='add'){
           updated=zwave.prepare(config,input);
         }else if(input.module==='sonos'&&input.action==='add'){
@@ -270,6 +307,16 @@ async function api(req,res){
           }
           updated=changeDevice(config,input);
         }
+        if(input.action==='expert'||(['add','edit'].includes(input.action)&&input.module!=='hue')){
+          if(input.preview===true||Array.isArray(input.experts)){
+            const fresh=input.action==='add';
+            const appliancesToEdit=(updated.devices||[]).filter(d=>d.module==='homeconnect'&&
+              (fresh?!config.devices?.some(old=>old.id===d.id):d.id===input.id));
+            await Promise.all(appliancesToEdit.map(d=>appliances.expand(d,input.preview===true)));
+          }
+          const cards=configureExperts(config,updated,input,hue);
+          if(input.preview===true)return json({cards,catalog});
+        }else if(input.preview||input.experts)throw Error('Keine Vorschau verfügbar.');
       }catch(e){return error(e.message)}
       const old=config.output;
       const removed=old?.ids?.filter(id=>!updated.output.ids.includes(id))||[];

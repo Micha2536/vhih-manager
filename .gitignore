@@ -27,3 +27,8 @@ lan.mac
 /vhih-*.tar.gz
 *.p12
 *.pfx
+
+/homeconnect.json*
+/zwave-request
+/zwave-prepared
+/zwave-address

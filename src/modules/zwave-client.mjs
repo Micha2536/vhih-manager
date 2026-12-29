@@ -14,7 +14,7 @@ export function connectWave(source,handlers={},open=url=>new WebSocket(url,{
 })){
   const ws=open(address(source));
   const pending=new Map();
-  let sequence=0,homeId,active=false,closed=false,alive=true,heartbeat;
+  let schema,sequence=0,homeId,active=false,closed=false,alive=true,heartbeat;
   const timeout=setTimeout(()=>fail('Z-Wave JS antwortet nicht. WS-Server und Port prüfen.'),10000);
   function close(){
     if(closed)return;
@@ -45,7 +45,8 @@ export function connectWave(source,handlers={},open=url=>new WebSocket(url,{
   async function begin(msg){
     if(sequence||msg.minSchemaVersion>28||!(msg.maxSchemaVersion>=4))
       return fail('Z-Wave JS Server · API-Version nicht unterstützt.');
-    await send('initialize',{schemaVersion:Math.min(28,msg.maxSchemaVersion)});
+    schema=Math.min(28,msg.maxSchemaVersion);
+    await send('initialize',{schemaVersion:schema});
     const {state}=await send('start_listening');
     homeId=state?.controller?.homeId??msg.homeId;
     if(!Number.isSafeInteger(homeId)||homeId<=0||!Array.isArray(state?.nodes)||
@@ -75,7 +76,16 @@ export function connectWave(source,handlers={},open=url=>new WebSocket(url,{
       else task.reject(new WaveError('Z-Wave JS hat die Anfrage abgelehnt.'));
     }catch{fail('Unerwartete Z-Wave-Antwort. WebSocket-Port prüfen.')}
   });
-  return {close,async write(nodeId,valueId,value){
+  return {close,async manage(mode,start,insecure=false){
+    if(!active||schema<8||!['inclusion','exclusion'].includes(mode))
+      throw new WaveError('Z-Wave JS Server prüfen. Anlernen erfordert Schema 8 oder neuer.');
+    const args=start&&mode==='inclusion'?{options:{strategy:insecure?2:0}}:{};
+    const result=await send('controller.'+(start?'begin_':'stop_')+mode,args);
+    return result?.success===true;
+  },async decline(prompt){
+    if(prompt==='grant security classes')await send('controller.grant_security_classes',{inclusionGrant:false});
+    else if(prompt==='validate dsk and enter pin')await send('controller.validate_dsk_and_enter_pin',{pin:false});
+  },async write(nodeId,valueId,value){
     if(!active||homeId!==source.homeId)throw new WaveError('Z-Wave-Netz nicht verbunden.');
     const result=await send('node.set_value',{nodeId,valueId,value});
     if(result?.success!==true)throw new WaveError('Z-Wave-Befehl fehlgeschlagen.');

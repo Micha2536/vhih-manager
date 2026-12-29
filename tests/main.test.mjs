@@ -76,6 +76,12 @@ test('Panel ohne Kopplung, Login, Zugriffsschutz und Neustart',{timeout:15000},a
   }
   assert.notEqual((await fetch(url+'/data/config.json',{headers})).status,200);
   const cfg=await (await fetch(url+'/api/config',{headers})).json();
+  const preview=await fetch(url+'/api/modules',{method:'POST',headers:{...headers,'X-Hue-Panel':'1','Content-Type':'application/json'},
+    body:JSON.stringify({action:'add',module:'demo_default',name:'Test',route:'hih',revision:cfg.revision,preview:true})});
+  assert.equal(preview.status,200);
+  assert.equal((await preview.json()).cards[0].fields.length,2);
+  assert.equal(get('config').devices,undefined);
+  assert.equal((await fetch(url+'/expert.js',{headers})).status,200);
   assert.equal(cfg.paired,false);
   assert(!('key' in cfg));
   const control=(auth,type=1)=>fetch(url+'/api/control',{method:'POST',headers:{'Content-Type':'application/json',...auth},

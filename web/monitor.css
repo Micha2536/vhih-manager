@@ -25,3 +25,5 @@
 .command-note:empty{display:none}.command-note{color:#087963}.command-note.failed{color:#b32847}
 .event .panel{color:#5543c8;background:#efedff}
 @media(max-width:700px){.lamp-panel{padding:12px}.lamp-controls{gap:12px}}
+
+.applianceProgress{display:block;width:min(100%,360px);height:12px;accent-color:var(--purple);margin-top:8px}

@@ -1,3 +1,5 @@
+import {updateAppliance} from './modules/homeconnect.mjs';
+import {createProjection} from './expert.mjs';
 import {scanVelux,startPair} from './modules/velux.mjs';
 import {scanMotion} from './modules/motionblinds.mjs';
 import {usesHih,usesMqtt,routes} from './outputs/routing.mjs';
@@ -19,6 +21,7 @@ const monitor=createMonitor(mode,route);
 const log=(...args)=>console.log(new Date().toISOString(),'[Manager]',...args);
 let control;
 process.on('message',async ({id,view,command})=>{
+  if(view==='appliance')return updateAppliance(command.haId,command.state);
   if(view==='velux-search'||view==='velux-pair'){
     const data=view==='velux-pair'?await startPair(command):await scanVelux(command,config);
     if(process.connected)process.send({id,data});
@@ -53,7 +56,7 @@ async function start(){
   const model=runtime.model;
   const nodes=model.entries.map(e=>e.node).filter(n=>route(n.id)==='hih');
   const hihFields=new Map(model.entries.filter(e=>e.hihFields).map(e=>[e.node.id,e.hihFields]));
-  const hihAttributes=new Set(nodes.flatMap(n=>n.attributes.filter(a=>!hihFields.has(n.id)||hihFields.get(n.id).has(a.id)).map(a=>a.id)));
+
   if(api)await checkHomeePorts();
   hue?.persist();
   for(const {node,rid} of hue?.model.entries||[]){
@@ -65,15 +68,18 @@ async function start(){
   if(api){
     const motors=new Map((config.devices||[]).filter(d=>d.module==='motionblinds')
       .map(d=>[d.id,d.source.voltageType??45]));
-    api.setNodes(nodes,motors,hihFields);
+    const {plans,commands}=createProjection(model.entries.filter(e=>route(e.node.id)==='hih'),config);
+    for(const entry of model.entries)entry.expert=plans.get(entry.node.id)?.summary;
+    api.setNodes(nodes,motors,hihFields,plans);
     api.on('inventory-sent',(query,list,sender)=>{
       const ids=list.filter(n=>motors.has(n.id)).map(n=>'#'+n.id);
       const detail=ids.length?ids.slice(0,12).join(', ')+(ids.length>12?' …':''):'keine';
       monitor.record('system',query+' · '+list.length+' Geräte gesendet · MotionBlinds '+detail,null,null,null,null,sender);
     });
     api.on('PUT:attributes',(id,node,target,_parsed,sender)=>{
-      if(!hihAttributes.has(Number(id)))return;
-      runtime.command(id,node,target,sender).catch(err=>{
+      const backend=commands.get(Number(id));
+      if(backend===undefined)return;
+      runtime.command(backend,node,target,sender).catch(err=>{
         log('PUT',id,err.message);
         monitor.record('error','Schaltbefehl fehlgeschlagen',undefined,Number(id),null,null,sender);
       });
@@ -91,6 +97,7 @@ async function start(){
     mqtt=startMqtt({settings:config.output,uid:credentials.identity.uid,runtime,monitor});
   }
   runtime.start();
+  if(process.connected&&config.devices?.some(d=>d.enabled&&d.module==='homeconnect'))process.send({watch:true});
 }
 
 async function run() {

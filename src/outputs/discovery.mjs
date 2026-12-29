@@ -8,7 +8,7 @@ const sensors={
 };
 function sensor(kind,a){
   if(kind==='zwave'&&a.type===14)return [a.name,'opening'];
-  if(kind==='bosch'){
+  if(kind==='bosch'||kind==='homeconnect'){
     if(a.type===1&&a.editable)return;
     return [a.name,({5:'temperature',6:'temperature',7:'humidity',3:'power',4:'energy'})[a.type],
       a.unit==='text'?undefined:a.unit||undefined];
@@ -32,7 +32,7 @@ export function discovery(row,c,uid,writable){
   const commandTopic=kind!=='zwave'&&c?.[1]&&writable?base+'/set':null;
   const config={device:{identifiers:[id],name:node.name,manufacturer:'vHiH Manager',model:kind},
     origin:{name:'vHiH Manager'},state_topic:base+'/state',components};
-  if(kind==='zwave'||kind==='mqtt'||kind==='bosch'||kind==='sonos'){
+  if(kind==='homeconnect'||kind==='zwave'||kind==='mqtt'||kind==='bosch'||kind==='sonos'){
     config.availability=[{topic:'vhih/'+uid+'/availability'},{topic:base+'/availability'}];
     config.availability_mode='all';
   }
@@ -123,7 +123,7 @@ export function discovery(row,c,uid,writable){
     const binary=a.type===25||(kind==='zwave'&&a.type===14);
     components[key]={name:a.name||label,unique_id:id+'_'+key,platform:binary?'binary_sensor':'sensor',
       device_class,unit_of_measurement:unit,value_template:'{{ value_json.'+key+' }}'};
-    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=kind==='bosch'&&a.unit==='text'?a.data:binary?(a.current_value?'ON':'OFF'):
+    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=(kind==='bosch'||kind==='homeconnect')&&a.unit==='text'?a.data:binary?(a.current_value?'ON':'OFF'):
       a.type===11&&kind!=='zwave'?Number(Math.pow(10,(a.current_value-1)/10000).toFixed(2)):a.current_value;
   }
   return {configTopic,config,state,commandTopic,commands};

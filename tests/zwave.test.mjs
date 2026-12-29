@@ -137,3 +137,54 @@ test('Z-Wave · lokaler WebSocket mit Version, Interview, Ereignis, Schreibantwo
   assert.deepEqual(seen.slice(0,2),['initialize','start_listening']);
   await assert.rejects(scanWave({...source,homeId:42},(s,h)=>connectWave(s,h,open)),/Home-ID/);
 });
+
+import {wavePair} from '../src/zwave-pair.mjs';
+
+test('Anlernen und Entfernen · WebSocket-Bestätigung mit Node-ID nach Stopp',{timeout:5000},async t=>{
+  const wss=new WebSocketServer({host:'127.0.0.1',port:0});
+  await once(wss,'listening');
+  t.after(()=>{for(const ws of wss.clients)ws.terminate();wss.close()});
+  const open=()=>new WebSocket('ws://127.0.0.1:'+wss.address().port);
+  let changes=0;
+  const manage=wavePair(()=>changes++,(s,h)=>connectWave(s,h,open),1500);
+  wss.on('connection',ws=>{
+    const send=msg=>ws.send(JSON.stringify(msg));
+    const emit=event=>send({type:'event',event:{source:'controller',event,node:{nodeId:9}}});
+    send({type:'version',minSchemaVersion:0,maxSchemaVersion:53,homeId});
+    ws.on('message',buf=>{
+      const {command,messageId,options}=JSON.parse(buf);
+      const mode=command.split('controller.begin_')[1];
+      if(mode==='inclusion')assert.equal(options.strategy,0);
+      if(mode)emit(mode+' started');
+      send({type:'result',messageId,success:true,result:mode?{success:true}:{state:{controller:{homeId},nodes:[]}}});
+      if(mode){emit(mode+' stopped');emit(mode==='inclusion'?'node added':'node removed')}
+    });
+  });
+  assert.throws(()=>manage({...source,action:'exclusion'}));
+  for(const action of ['inclusion','exclusion']){
+    const {ticket}=manage({...source,action,confirm:true});
+    assert.throws(()=>manage({...source,action,confirm:true}));
+    const status=()=>manage({action:'status',ticket});
+    while(!status().done)await delay(5);
+    assert.equal(status().nodeId,9);
+  }
+  assert.equal(changes,2);
+});
+test('Z-Wave · Ablehnung, falsches Ticket, Abbruch, Stopp ohne Gerät und Zeitlimit',async()=>{
+  for(const mode of ['busy','cancel','stop','expiry']){
+    let handlers,stops=0;
+    const manage=wavePair(()=>assert.fail(),(s,h)=>{
+      handlers=h;
+      return {close(){},async manage(action,start){if(!start)stops++;return mode!=='busy'}};
+    },30,5);
+    const {ticket}=manage({...source,action:'inclusion'});
+    assert.throws(()=>manage({action:'cancel',ticket:'falsch'}));
+    await handlers.ready();
+    if(mode==='cancel')manage({action:'cancel',ticket});
+    if(mode==='stop')handlers.event({source:'controller',event:'inclusion stopped'});
+    await delay(50);
+    const state=manage({action:'status',ticket});
+    assert.equal(state.done,true);assert.equal(state.nodeId,undefined);
+    assert.equal(stops,['cancel','expiry'].includes(mode)?1:0);
+  }
+});

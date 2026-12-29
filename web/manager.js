@@ -1,6 +1,8 @@
 'use strict';
 (()=>{
   const form=$('newDevice'), editor=$('deviceEditor');
+  const primary=form.querySelector('button[type=submit]');
+  new MutationObserver(()=>{$('customDevice').disabled=primary.disabled}).observe(primary,{attributes:true,attributeFilter:['disabled']});
   const input=name=>form.elements.namedItem(name);
   const el=(tag,text,cls)=>{
     const node=document.createElement(tag);
@@ -103,6 +105,7 @@
   editor.onclose=()=>{sequence++;extra?.dispose?.()};
   let extra;
   route.onchange=()=>{
+    $('customDevice').hidden=input('module').value==='hue'||route.value!=='hih';
     $('writeOption').hidden=input('module').value==='hue'||route.value!=='mqtt'||!!(extra&&!extra.writable());
   };
   function fieldsChanged(){
@@ -110,7 +113,7 @@
     editor.dataset.module=module;
     route.parentElement.hidden=module==='hue';
     extra?.dispose?.();
-    const motor=module==='zwave'||module==='sonos'||module==='bosch'||module==='motionblinds'||module==='velux';
+    const motor=module==='homeconnect'||module==='zwave'||module==='sonos'||module==='bosch'||module==='motionblinds'||module==='velux';
     input('name').parentElement.hidden=motor&&!editing;
     input('name').disabled=motor&&!editing;
     const submit=form.querySelector('[type=submit]');
@@ -159,8 +162,14 @@
     const device=mod?mod.devices.find(item=>item.id===d.id):d;
     if(device)add(mod?.id||'hue',device);
   });
+  document.addEventListener('expert-device',({detail:d})=>{
+    if(config&&!busy)openExpert({action:'expert',id:d.id,rid:d.rid,revision:config.revision},change);
+  });
   async function change(payload){
-    if(busy)return;
+    if(busy){
+      if(payload.experts)throw Error('Aktion läuft bereits. Bitte erneut versuchen.');
+      return;
+    }
     busy=true;revision++;controls();
     form.querySelector('button[type=submit]').disabled=true;
     try{
@@ -174,6 +183,7 @@
       notify('Gespeichert. '+(data.canStart?'Der Dienst startet mit der neuen Geräteliste.':'Alle Geräte sind pausiert.'));
       setTimeout(()=>$('reload').click(),1200);
     }catch(error){
+      if(payload.experts)throw error;
       if(editor.open)$('formError').textContent=error.message;
       else notify(error.message,true);
     }finally{
@@ -184,6 +194,7 @@
   let activeModule='';
   function selectModule(id){
     activeModule=id;
+    $('addDevice').textContent=id==='zwave'?'Anlernen, entfernen oder übernehmen':'＋ Gerät anlegen';
     const mod=config.modules.find(m=>m.id===id);
     $('catalog').hidden=!!id;
     $('allModules').hidden=!id;
@@ -243,6 +254,7 @@
       }
     }
     if(warnings.length&&!await ask('Änderungen übernehmen?',warnings.join(' '),'Übernehmen'))return;
+    if(e.submitter===$('customDevice'))return openExpert(payload,change);
     change(payload);
   };
   let states=new Map();
@@ -274,11 +286,11 @@
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
       svg.setAttribute('class','i');
       const use=document.createElementNS(svg.namespaceURI,'use');
-      use.setAttribute('href',hue?'#layers':m.id==='zwave'?'#net':m.id==='sonos'?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
+      use.setAttribute('href',hue?'#layers':m.id==='homeconnect'?'#layers':m.id==='zwave'?'#net':m.id==='sonos'?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
       svg.append(use);icon.append(svg);
       const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
-      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='sonos'?'Räume':['zwave','bosch'].includes(m.id)?'Geräte':m.name)+' anlegen',
+      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='sonos'?'Räume':m.id==='homeconnect'?'Hausgeräte':['zwave','bosch'].includes(m.id)?'Geräte':m.name)+' anlegen',
         ()=>hue?document.querySelector('button[data-view=settings]').click():add(m.id),hue?'primary':'');
       const heading=el('h2',m.name);
       if(m.id==='velux')heading.append(el('span','Fenster · Beta','windowBeta'));
@@ -301,7 +313,7 @@
         const row=el('div',null,'row');
         row.dataset.module=m.id;
         const info=el('div');
-        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+(device.source?' · '+(device.source.host||device.source.motor):'')+' · '+choices[routeOf(device.id)]));
+        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+(device.source?' · '+(device.source.host||device.source.motor||device.source.model):'')+' · '+choices[routeOf(device.id)]));
         if(device.source?.window)info.querySelector('strong').append(el('span','Dachfenster · Beta','windowBeta'));
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
@@ -310,6 +322,7 @@
         if(m.id==='mqtt')info.append(el('small',device.source.availability?
           'Erreichbarkeit über '+device.source.availability.topic:'Erreichbarkeit über Broker'));
         if(['modbus','mqtt'].includes(m.id))info.append(el('small',(m.id==='modbus'?'Unit '+device.source.unit:'Port '+device.source.port)+' · Profil '+(device.source.profile??'automatisch')+' · '+device.source.points.length+' Attribute'));
+        if(device.expert)info.append(el('small','vHiH · '+device.expert.name+' · Profil '+device.expert.profile+' · '+device.expert.fields.length+' Attribute'));
         info.append(badge);
         const toggle=button(device.enabled?'Pausieren':'Aktivieren',async()=>{
           const rev=config.revision;
@@ -317,7 +330,9 @@
             change({action:'toggle',id:device.id,revision:rev,enabled:!device.enabled});
         });
         const actions=el('div',null,'actions');
-        actions.append(button('Bearbeiten',()=>add(m.id,device)),toggle);
+        actions.append(button('Bearbeiten',()=>add(m.id,device)));
+        if(routeOf(device.id)==='hih')actions.append(button('vHiH-Expertenmodus',()=>openExpert({action:'expert',id:device.id,revision:config.revision},change)));
+        actions.append(toggle);
         row.append(info,actions);list.append(row);
       }
     }

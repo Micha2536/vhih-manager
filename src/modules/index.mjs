@@ -1,3 +1,4 @@
+import homeconnect from './homeconnect.mjs';
 import {templates} from './modbus-profiles.mjs';
 import {VeluxError} from './velux-window.mjs';
 import {MotionError,UnconfirmedMove} from './motion-udp.mjs';
@@ -17,7 +18,7 @@ import bosch from './bosch.mjs';
 import {BoschError} from './bosch-client.mjs';
 import velux from './velux.mjs';
 const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
-const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch,sonos,zwave];
+const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch,sonos,zwave,homeconnect];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
 export function combine(hue,config,send,monitor,{mqttStateDir}={}){
@@ -36,6 +37,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       if(def.image)node.image=def.image;
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
       if(provider.id==='zwave')row.hihFields=new Set(def.attributes.map(p=>p.aid));
+      if(provider.id==='homeconnect')row.hihFields=new Set(def.attributes.slice(0,4).map(p=>p.aid));
       if(provider.id==='sonos')row.hihFields=new Set(def.attributes.filter(p=>p.hih).map(p=>p.aid));
       if(provider.id==='bosch')row.hihFields=new Set(selectedSlots(device).map(i=>def.attributes[i].aid));
       if(provider.id==='velux'&&device.source.window)row.window=true;
