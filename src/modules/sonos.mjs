@@ -1,3 +1,4 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import http from 'node:http';
 import dgram from 'node:dgram';
 import {SaxesParser} from 'saxes';
@@ -122,17 +123,32 @@ export function playerClient(call=request){
     return {host:leader.uid===me.uid?me.host:leader.host,group:all.filter(p=>!p.hidden&&p.coordinator===leader.uid)
       .map(p=>p.name).join(' + ')};
   }
-  async function read(source){
+  async function playback(host,expected){
+    // A Play/Pause acknowledgement can precede the actual transport change.
+    const waits=expected===undefined?[0]:[0,150,350,650];
+    const deadline=Date.now()+1500;
+    let value=null;
+    for(const wait of waits){
+      if(wait)await delay(wait);
+      const transport=await soap(host,'AVTransport','GetTransportInfo');
+      const state=transport.get('CurrentTransportState');
+      if(!state)throw Error('Sonos state');
+      value=state==='PLAYING'?1:['PAUSED_PLAYBACK','STOPPED','NO_MEDIA_PRESENT'].includes(state)?0:null;
+      if(expected===undefined||value===expected||Date.now()>=deadline)break;
+    }
+    return value;
+  }
+  async function read(source,expected){
     const leader=await resolve(source);
-    const [transport,volume,mute,track,media]=await Promise.all([
-      soap(leader.host,'AVTransport','GetTransportInfo'),
+    const [playState,volume,mute,track,media]=await Promise.all([
+      playback(leader.host,expected),
       soap(source.host,'RenderingControl','GetVolume',{Channel:'Master'}),
       soap(source.host,'RenderingControl','GetMute',{Channel:'Master'}),
       soap(leader.host,'AVTransport','GetPositionInfo').catch(()=>null),
       soap(leader.host,'AVTransport','GetMediaInfo').catch(()=>null)
     ]);
-    const state=transport.get('CurrentTransportState'),level=volume.get('CurrentVolume'),silent=mute.get('CurrentMute');
-    if(!state||!/^\d{1,3}$/.test(level)||+level>100||!/^(0|1|true|false)$/i.test(silent))throw Error('Sonos state');
+    const level=volume.get('CurrentVolume'),silent=mute.get('CurrentMute');
+    if(!/^\d{1,3}$/.test(level)||+level>100||!/^(0|1|true|false)$/i.test(silent))throw Error('Sonos state');
     const playing=nowPlaying(track);
     // CurrentURIMetaData describes the station independently of the song.
     const mediaInfo=metadata(media?.get('CurrentURIMetaData'));
@@ -142,7 +158,7 @@ export function playerClient(call=request){
       ||(!kind&&(!uri||/^https?:/i.test(uri))&&!/[1-9]/.test(track?.get('TrackDuration')));
     const station=radio?displayText(mediaInfo?.get('title'),uri):'';
     if(!playing.title)playing.title=station;
-    return {playing:Number(['PLAYING','TRANSITIONING'].includes(state)),volume:+level,
+    return {playing:playState,volume:+level,
       mute:Number(/^(1|true)$/i.test(silent)),...playing,station,group:leader.group};
   }
   async function write(source,attribute,value){
@@ -208,9 +224,16 @@ export async function searchSonos(ip,api=client,discover=discoverHosts){
   return devices.sort((a,b)=>a.name.localeCompare(b.name,'de'));
 }
 
-export async function refresh(ctx,api=client){
-  const s=await api.read(ctx.device.source);
-  ctx.emit(1,s.playing);ctx.emit(2,s.volume);ctx.emit(1,s.mute,1);
+const pendingPlayback=new WeakSet();
+export async function refresh(ctx,api=client,expected){
+  if(expected!==undefined)pendingPlayback.add(ctx.device);
+  const s=await api.read(ctx.device.source,expected);
+  // Only a stable state confirms playback, including on a later poll.
+  ctx.emit(2,s.volume);ctx.emit(1,s.mute,1);
+  if(s.playing===0||s.playing===1){
+    const confirm=pendingPlayback.delete(ctx.device);
+    ctx.emit(1,s.playing,0,s.playing,undefined,confirm);
+  }
   [s.title,s.artist,s.group].forEach((v,i)=>ctx.emit(45,0,i,0,v||'–'));
   ctx.emit(2,0,1,0,s.station||'–');
   ctx.online(true);
@@ -225,8 +248,10 @@ export default {
     {type:2,name:'Sender',hih:true,instance:1,max:100,unit:'text',writable:false}
   ].map((p,i)=>({...p,aid:20000000+device.id*1000+i+1}))})),
   start:ctx=>poll(ctx,5,refresh),
-  async handleCommand(ctx){
-    await client.write(ctx.device.source,ctx.attribute,ctx.value);
-    try{await refresh(ctx)}catch{ctx.online(false,'Sonos · Befehl angenommen, Rückmeldung fehlt.')}
+  async handleCommand(ctx,api=client){
+    const {type,instance}=ctx.attribute;
+    await api.write(ctx.device.source,ctx.attribute,ctx.value);
+    const expected=type===1&&instance===0?ctx.value:type===1&&instance===3&&ctx.value?0:undefined;
+    try{await refresh(ctx,api,expected)}catch{ctx.online(false,'Sonos · Befehl angenommen, Rückmeldung fehlt.')}
   }
 };

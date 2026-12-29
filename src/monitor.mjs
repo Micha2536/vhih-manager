@@ -72,6 +72,8 @@ export function createMonitor(mode='hih',route=()=>mode) {
     const output=route(id);
     const sent=output==='hih'&&sockets.size>0;
     if(output!=='hih')return record('module',output==='mqtt'?'Status · MQTT':'Status · Lokal',id,a?.id,a?a.current_value:data.node.state);
+    if(index.get(id)?.kind==='sonos'&&a?.type===1&&a.instance===0)
+      return record('module','Wiedergabe · current_value='+a.current_value+' · target_value='+a.target_value,id,a.id,a.current_value);
     record(source==='module'?'module':local?'system':sent?'in':'hue',source==='module'?(a?'Wert':'Erreichbarkeit'):local?'Lokale Rückmeldung':!sent?'Kein homee-Client':
       source==='sync'?'Abgleich':a?'Wert':'Erreichbarkeit',id,a && a.id,a?a.current_value:data.node.state);
   }

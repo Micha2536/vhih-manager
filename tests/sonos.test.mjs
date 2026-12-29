@@ -12,7 +12,7 @@ const ip='192.168.1.40',leader='192.168.1.41';
 const uid='RINCON_00000000000101400',other='RINCON_00000000000201400';
 const source={host:ip,uid};
 const escape=x=>x.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-function fake({radio,station=''}={}){
+function fake({radio,station='',states=[]}={}){
   const calls=[];
   const group='<ZoneGroups><ZoneGroup Coordinator="'+other+'">'+
     '<ZoneGroupMember UUID="'+uid+'" ZoneName="Büro" Location="http://'+ip+':1400/xml/device_description.xml"/>'+
@@ -31,7 +31,7 @@ function fake({radio,station=''}={}){
     const result={GetZoneGroupState:'<ZoneGroupState>'+escape(group)+'</ZoneGroupState>',
       GetMediaInfo:'<CurrentURIMetaData>'+escape(station)+'</CurrentURIMetaData>',
       GetPositionInfo:'<TrackMetaData>'+escape(track)+'</TrackMetaData>',
-      GetTransportInfo:'<CurrentTransportState>PLAYING</CurrentTransportState>',
+      GetTransportInfo:'<CurrentTransportState>'+(action==='GetTransportInfo'?states.shift()||'PLAYING':'')+'</CurrentTransportState>',
       GetMute:'<CurrentMute>0</CurrentMute>',GetVolume:'<CurrentVolume>23</CurrentVolume>'};
     return '<s:Envelope><s:Body><u:'+action+'Response>'+(result[action]||'')+'</u:'+action+'Response></s:Body></s:Envelope>';
   });
@@ -175,4 +175,39 @@ test('Sonos · Sender als zweiter HiH-Dimmer, Textwechsel ohne Lautstärkebefehl
   assert.deepEqual(events.map(e=>[e.attribute.id,e.attribute.data]),[[sender.id,'Rock & Pop']]);
   await refresh(ctx,tune('Song','musicTrack'));
   assert.equal(events.at(-1).attribute.data,'–');
+});
+
+test('Sonos · Pause bestätigt Ist und Soll auch nach verzögerter Rückmeldung',async t=>{
+  const device={id:10000,name:'Raum',module:'sonos',enabled:true,source};
+  const monitor=createMonitor(),events=[];
+  const app=Object.create(HomeeAPI.prototype);
+  app.wss={clients:[{readyState:1,send:raw=>events.push(JSON.parse(raw))}]};
+  const {client}=fake({states:['PLAYING','PLAYING','TRANSITIONING','PAUSED_PLAYBACK',
+    'TRANSITIONING','STOPPED','PAUSED_PLAYBACK','PLAYING']});
+  let ctx;
+  t.mock.method(sonos,'start',c=>{ctx=c});
+  const handle=sonos.handleCommand;
+  t.mock.method(sonos,'handleCommand',c=>handle(c,client));
+  const runtime=combine(null,{devices:[device]},(event,origin)=>{
+    app.send(event);monitor.update(event,origin);
+  },monitor);
+  const row=runtime.model.entries[0];
+  app.setNodes([row.node],new Map(),new Map([[10000,row.hihFields]]));
+  monitor.ready(runtime.model);
+  runtime.start();
+  await refresh(ctx,client);
+  events.length=0;
+  const play=row.node.attributes[0];
+  await runtime.command(play.id,0,'0.000000');
+  const values=()=>events.map(({attribute:a})=>[a.id,a.current_value,a.target_value]);
+  assert.deepEqual(values(),[[play.id,0,0]]);
+  assert.ok(monitor.snapshot('events').events.some(e=>e.text.includes('current_value=0 · target_value=0')));
+  await refresh(ctx,client);
+  await refresh(ctx,client);
+  assert.equal(events.length,1);
+  await runtime.command(play.id,10000,'0');
+  assert.deepEqual(values(),[[play.id,0,0],[play.id,0,0]]);
+  assert.equal(play.last_value,1);
+  await refresh(ctx,client);
+  assert.deepEqual(values().at(-1),[play.id,1,1]);
 });

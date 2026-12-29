@@ -72,12 +72,15 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
           node.state_changed=Math.floor(Date.now()/1000);
           send({node},'module');
         },
-        emit(type,value,instance=0,target=value,data){
+        emit(type,value,instance=0,target=value,data,confirm=false){
           const a=node.attributes.find(x=>x.type===type&&x.instance===instance);
           if(!a||!Number.isFinite(value)||value<a.minimum||value>a.maximum)return false;
           const control=values[keyOf(type,instance)];
           if(control)control.value=value;
-          if(a.current_value===value&&a.target_value===target&&(data===undefined||a.data===data))return true;
+          if(a.current_value===value&&a.target_value===target&&(data===undefined||a.data===data)){
+            if(confirm)send({attribute:a},'module');
+            return true;
+          }
           if(data!==undefined)a.data=data;
           // No previous sample exists on the first successful read.
           a.last_value=a.current_value??0;
