@@ -240,7 +240,7 @@ export async function refresh(ctx,api=client,expected){
 }
 export default {
   id:'sonos',
-  discover:devices=>devices.map(device=>({device,profile:15,attributes:[
+  discover:devices=>devices.map(device=>({device,profile:15,image:'nodeicon_speaker',attributes:[
     {type:1,name:'Wiedergabe',hih:true,max:1,writable:true},
     {type:2,name:'Lautstärke',hih:true,max:100,unit:'%',writable:true},
     ...['Stumm','Vorheriger Titel','Stopp','Nächster Titel'].map(name=>({type:1,name,max:1,writable:true})),

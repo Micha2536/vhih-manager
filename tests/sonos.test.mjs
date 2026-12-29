@@ -91,6 +91,7 @@ test('Sonos · Panel, HiH-Felder, MQTT Discovery, Schreibfreigabe und Rückmeldu
   app.setNodes([row.node],new Map(),new Map([[10000,row.hihFields]]));
   const node=app.nodesFor({})[0];
   assert.equal(node.profile,15);
+  assert.equal(node.image,'nodeicon_speaker');
   assert.deepEqual(node.attributes.map(a=>[a.type,a.current_value,a.editable,a.last_value]),[[1,1,1,0],[2,23,1,0],[2,0,0,0]]);
   assert.equal(node.attributes[1].unit,'%25');
   assert.equal(monitor.snapshot('devices').devices[0].attrs[6].display,'Test & Titel');

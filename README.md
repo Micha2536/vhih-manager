@@ -1,4 +1,4 @@
-# vHiH Manager · Alpha 7.17
+# vHiH Manager · Alpha 7.18
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
@@ -66,11 +66,11 @@ Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusm
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.17.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.18.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.17.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.18.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -82,7 +82,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.17.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.18.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -123,7 +123,7 @@ Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager
 
 Der Manager fragt den Status alle fünf Sekunden und nach Befehlen ab. Titel und Interpret bleiben im Panel. Die Sonos-App verwaltet die Gruppen. Verdeckte Gruppenmitglieder wie gekoppelte Satelliten erscheinen nicht als eigene Räume. Falls sich eine IP ändert, kannst du sie unter **Bearbeiten** anpassen. Der Manager prüft die Lautsprecherkennung vor dem Steuern.
 
-- **HiH** verwendet Profil 15. Ein und Aus entsprechen Start und Pause. Die Dimmstufe ist die Lautstärke in Prozent. Ein Lautstärkebefehl allein startet keine Wiedergabe. Der zweite Dimmer „Sender“ ist schreibgeschützt (Typ 2, Instanz 1). Er überträgt den Sendernamen in `data` mit `unit: "text"`. Ohne Sendernamen erscheint „–“. Die Textanzeige in homee ist experimentell.
+- **HiH** verwendet Profil 15 mit dem Lautsprecher-Symbol (`nodeicon_speaker`). Ein und Aus entsprechen Start und Pause. Die Dimmstufe ist die Lautstärke in Prozent. Ein Lautstärkebefehl allein startet keine Wiedergabe. Der zweite Dimmer „Sender“ ist schreibgeschützt (Typ 2, Instanz 1). Er überträgt den Sendernamen in `data` mit `unit: "text"`. Ohne Sendernamen erscheint „–“. Die Textanzeige in homee ist experimentell.
 - **MQTT Discovery** meldet Wiedergabe und Stummschaltung als Schalter und Lautstärke als Zahlenwert (0–100). Schalten erfordert die separate Schreibfreigabe. Die Darstellung der Zahlenkomponente hängt vom Empfänger ab.
 
 Mit simulierten Sonos-Antworten getestet. Der lokale Ablauf orientiert sich an [SoCo Discovery](https://github.com/SoCo/SoCo/blob/master/soco/discovery.py) und den [UPnP-Diensten](https://github.com/SoCo/SoCo/blob/master/soco/services.py). Gruppenerstellung, Favoriten und Sprachausgabe sind in dieser Version nicht enthalten.
