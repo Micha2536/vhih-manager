@@ -225,17 +225,25 @@ export async function searchSonos(ip,api=client,discover=discoverHosts){
 }
 
 const pendingPlayback=new WeakSet();
+const lastDimmers=new WeakMap();
 export async function refresh(ctx,api=client,expected){
   if(expected!==undefined)pendingPlayback.add(ctx.device);
   const s=await api.read(ctx.device.source,expected);
-  // Only a stable state confirms playback, including on a later poll.
+  // The text dimmer has a numeric value of zero. Finish a dimmer update
+  // with the actual playback state, even when only the station changed.
+  const station=s.station||'–';
+  const previous=lastDimmers.get(ctx.device);
+  if(previous?.station!==station||previous?.volume!==s.volume){
+    lastDimmers.set(ctx.device,{station,volume:s.volume});
+    pendingPlayback.add(ctx.device);
+  }
   ctx.emit(2,s.volume);ctx.emit(1,s.mute,1);
+  [s.title,s.artist,s.group].forEach((v,i)=>ctx.emit(45,0,i,0,v||'–'));
+  ctx.emit(2,0,1,0,station);
   if(s.playing===0||s.playing===1){
     const confirm=pendingPlayback.delete(ctx.device);
     ctx.emit(1,s.playing,0,s.playing,undefined,confirm);
   }
-  [s.title,s.artist,s.group].forEach((v,i)=>ctx.emit(45,0,i,0,v||'–'));
-  ctx.emit(2,0,1,0,s.station||'–');
   ctx.online(true);
 }
 export default {

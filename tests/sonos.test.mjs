@@ -173,9 +173,11 @@ test('Sonos · Sender als zweiter HiH-Dimmer, Textwechsel ohne Lautstärkebefehl
   events.length=0;
   await refresh(ctx,api);
   await refresh(ctx,api);
-  assert.deepEqual(events.map(e=>[e.attribute.id,e.attribute.data]),[[sender.id,'Rock & Pop']]);
+  assert.deepEqual(events.map(({attribute:a})=>[a.id,a.data,a.current_value,a.target_value]),
+    [[sender.id,'Rock & Pop',0,0],[play.id,'',1,1]]);
   await refresh(ctx,tune('Song','musicTrack'));
-  assert.equal(events.at(-1).attribute.data,'–');
+  assert.equal(events.at(-2).attribute.data,'–');
+  assert.equal(events.at(-1).attribute.id,play.id);
 });
 
 test('Sonos · Pause bestätigt Ist und Soll auch nach verzögerter Rückmeldung',async t=>{
@@ -211,4 +213,48 @@ test('Sonos · Pause bestätigt Ist und Soll auch nach verzögerter Rückmeldung
   assert.equal(play.last_value,1);
   await refresh(ctx,client);
   assert.deepEqual(values().at(-1),[play.id,1,1]);
+});
+
+test('Sonos · externer Start und Pause über HiH-WebSocket samt Senderwechsel',{timeout:5000},async t=>{
+  const {WebSocket}=await import('ws');
+  const {once}=await import('node:events');
+  const token='a'.repeat(64);
+  const app=new HomeeAPI('demo',{identity:{uid:'demo',token},creds:{homee:'demo'}});
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  t.after(()=>app.server.close());
+  const device={id:10000,name:'Raum',module:'sonos',enabled:true,source};
+  let ctx;
+  t.mock.method(sonos,'start',c=>{ctx=c});
+  const runtime=combine(null,{devices:[device]},event=>app.send(event),createMonitor());
+  const row=runtime.model.entries[0];
+  app.setNodes([row.node],new Map(),new Map([[10000,row.hihFields]]));
+  runtime.start();
+  const read=(state,name)=>refresh(ctx,fake({states:[state],station:'<item><dc:title>'+name+'</dc:title></item>'}).client);
+  await read('STOPPED','');
+  const ws=new WebSocket('ws://127.0.0.1:'+app.server.address().port+'/connection?access_token='+token);
+  t.after(()=>ws.terminate());
+  await once(ws,'open');
+  const frames=[];
+  ws.on('message',buf=>frames.push(JSON.parse(buf)));
+  async function check(state,name,value){
+    frames.length=0;
+    await read(state,name);
+    ws.send('GET:nodes/10000');
+    while(!frames.at(-1)?.node)await once(ws,'message');
+    const play=frames.pop().node.attributes[0];
+    const event=frames.find(f=>f.attribute?.id===play.id)?.attribute;
+    assert.deepEqual([play.current_value,play.target_value],[value,value]);
+    assert.deepEqual([event?.current_value,event?.target_value],[value,value]);
+    assert.equal(frames.at(-1).attribute.id,play.id);
+  }
+  await check('PLAYING','Radio A',1);
+  await check('PAUSED_PLAYBACK','',0);
+  await check('PLAYING','Radio B',1);
+  await check('PLAYING','Radio C',1);
+  frames.length=0;
+  await read('PLAYING','Radio C');
+  ws.send('GET:nodes/10000');
+  await once(ws,'message');
+  assert.equal(frames[0].node.id,10000);
 });
