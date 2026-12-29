@@ -25,6 +25,37 @@ function xml(raw){
   return {items,get:key=>items.find(n=>n.key===key)?.value.trim()||''};
 }
 
+function metadata(raw){
+  try{return xml(raw)}catch{return null}
+}
+
+// TuneIn can send just the last part of the stream URL as dc:title.
+function displayText(value,uri=''){
+  if(!value)return '';
+  let decoded=value;
+  try{decoded=decodeURIComponent(value)}catch{/* Literal percent signs are valid. */}
+  if(/(?:https?:\/\/|x-[\w-]+:|[?&][^\s&=]+=|^NOT_IMPLEMENTED$|^ZPSTR_|^x-rincon|^rtsp:)/i.test(decoded))return '';
+  if(uri && uri.split('/').at(-1).split(/[?#]/)[0]===value)return '';
+  return clean(value);
+}
+
+function nowPlaying(track){
+  const meta=metadata(track?.get('TrackMetaData'));
+  const uri=track?.get('TrackURI');
+  const stream=meta?.get('streamContent')||'';
+  if(stream.includes('TYPE=SNG|')){
+    const parts=stream.split('|');
+    const field=key=>displayText(parts.find(v=>v.startsWith(key+' '))?.slice(key.length+1));
+    if(field('TITLE'))return {title:field('TITLE'),artist:field('ARTIST')};
+  }else if(displayText(stream,uri)){
+    const parts=stream.split(/\s+[-–—]\s+/);
+    if(parts.length>1)return {artist:clean(parts.shift()),title:clean(parts.join(' - '))};
+    return {title:clean(stream),artist:''};
+  }
+  const title=displayText(meta?.get('title'),uri);
+  return {title,artist:title?displayText(meta.get('creator')):''};
+}
+
 // Only fixed paths on the local player. Never follow SSDP URLs or redirects.
 export function request(host,path,headers,body){
   if(!localIp(host))throw new SonosError('Private IPv4-Adresse eines Lautsprechers eingeben.');
@@ -101,14 +132,14 @@ export function playerClient(call=request){
     ]);
     const state=transport.get('CurrentTransportState'),level=volume.get('CurrentVolume'),silent=mute.get('CurrentMute');
     if(!state||!/^\d{1,3}$/.test(level)||+level>100||!/^(0|1|true|false)$/i.test(silent))throw Error('Sonos state');
-    let title='',artist='';
-    try{
-      const meta=xml(track?.get('TrackMetaData')||'');
-      title=clean(meta.get('title'));artist=clean(meta.get('creator'));
-      if(/^x-[\w-]+:|^https?:/i.test(title))title='';
-    }catch{/* Radio and TV may have no DIDL metadata. */}
+    const playing=nowPlaying(track);
+    if(!playing.title&&track){
+      const media=await soap(leader.host,'AVTransport','GetMediaInfo').catch(()=>null);
+      const station=metadata(media?.get('CurrentURIMetaData'));
+      playing.title=displayText(station?.get('title'),media?.get('CurrentURI'));
+    }
     return {playing:Number(['PLAYING','TRANSITIONING'].includes(state)),volume:+level,
-      mute:Number(/^(1|true)$/i.test(silent)),title,artist,group:leader.group};
+      mute:Number(/^(1|true)$/i.test(silent)),...playing,group:leader.group};
   }
   async function write(source,attribute,value){
     const {type,instance}=attribute;

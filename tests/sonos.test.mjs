@@ -12,14 +12,14 @@ const ip='192.168.1.40',leader='192.168.1.41';
 const uid='RINCON_00000000000101400',other='RINCON_00000000000201400';
 const source={host:ip,uid};
 const escape=x=>x.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-function fake(){
+function fake({radio,station=''}={}){
   const calls=[];
   const group='<ZoneGroups><ZoneGroup Coordinator="'+other+'">'+
     '<ZoneGroupMember UUID="'+uid+'" ZoneName="Büro" Location="http://'+ip+':1400/xml/device_description.xml"/>'+
     '<ZoneGroupMember UUID="'+other+'" ZoneName="Wohnzimmer" Location="http://'+leader+':1400/xml/device_description.xml"/>'+
     '<ZoneGroupMember UUID="RINCON_00000000000301400" ZoneName="Sub" Invisible="1" Location="http://192.168.1.42:1400/xml/device_description.xml"/>'+
     '</ZoneGroup></ZoneGroups>';
-  const track='<DIDL-Lite><item><dc:title>Test &amp; Titel</dc:title><dc:creator>Beispiel</dc:creator></item></DIDL-Lite>';
+  const track=radio??'<DIDL-Lite><item><dc:title>Test &amp; Titel</dc:title><dc:creator>Beispiel</dc:creator></item></DIDL-Lite>';
   const client=playerClient(async(host,path,headers,body)=>{
     if(!body){
       assert.equal(path,'/xml/device_description.xml');
@@ -29,6 +29,7 @@ function fake(){
     const action=headers.SOAPAction.split('#')[1].slice(0,-1);
     calls.push({host,path,action,body});
     const result={GetZoneGroupState:'<ZoneGroupState>'+escape(group)+'</ZoneGroupState>',
+      GetMediaInfo:'<CurrentURIMetaData>'+escape(station)+'</CurrentURIMetaData>',
       GetPositionInfo:'<TrackMetaData>'+escape(track)+'</TrackMetaData>',
       GetTransportInfo:'<CurrentTransportState>PLAYING</CurrentTransportState>',
       GetMute:'<CurrentMute>0</CurrentMute>',GetVolume:'<CurrentVolume>23</CurrentVolume>'};
@@ -122,4 +123,24 @@ test('Sonos · MQTT routet Stumm und Lautstärke getrennt und ignoriert retained
   send('play','ON',true);send('volume','150');send('mute','ON');send('volume','15');send('play','OFF');
   await flush();
   assert.deepEqual(calls,[[1,1,1],[2,15,0],[1,0,0]]);
+});
+
+test('Sonos · TuneIn zeigt Lied oder Sender, keine Streamparameter',async()=>{
+  const url='rtlb-live-mp3-192-123?sABC=example#0#test&amp;aw_0_1st.playerid=tunein';
+  const radio=content=>'<item><dc:title>'+url+'</dc:title><r:streamContent>'+content+'</r:streamContent></item>';
+  for(const text of ['Band - Lied','TYPE=SNG|TITLE Lied|ARTIST Band|ALBUM Test']){
+    const {client,calls}=fake({radio:radio(text)});
+    const result=await client.read(source);
+    assert.equal(result.title,'Lied');
+    assert.equal(result.artist,'Band');
+    assert.ok(!calls.some(c=>c.action==='GetMediaInfo'));
+  }
+  const {client,calls}=fake({radio:radio(''),station:'<item><dc:title>104.6 RTL</dc:title></item>'});
+  assert.equal((await client.read(source)).title,'104.6 RTL');
+  assert.equal(calls.at(-1).host,leader);
+  for(const content of [url,'ZPSTR_BUFFERING','']){
+    const result=await fake({radio:radio(content),station:radio('')}).client.read(source);
+    assert.equal(result.title,'');
+    assert.equal(result.artist,'');
+  }
 });
