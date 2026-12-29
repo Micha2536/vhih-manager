@@ -226,6 +226,7 @@ export async function searchSonos(ip,api=client,discover=discoverHosts){
 
 const pendingPlayback=new WeakSet();
 const lastDimmers=new WeakMap();
+const lastPlaybackChange=new WeakMap();
 export async function refresh(ctx,api=client,expected){
   if(expected!==undefined)pendingPlayback.add(ctx.device);
   const s=await api.read(ctx.device.source,expected);
@@ -243,6 +244,14 @@ export async function refresh(ctx,api=client,expected){
   if(s.playing===0||s.playing===1){
     const confirm=pendingPlayback.delete(ctx.device);
     ctx.emit(1,s.playing,0,s.playing,undefined,confirm);
+    // Recheck rapid reversals once on the next stable read. Never replay a
+    // cached value or repeat a command to the speaker.
+    const last=lastPlaybackChange.get(ctx.device);
+    if(last?.value!==s.playing){
+      const now=performance.now();
+      if(last&&now-last.time<2000)pendingPlayback.add(ctx.device);
+      lastPlaybackChange.set(ctx.device,{value:s.playing,time:now});
+    }
   }
   ctx.online(true);
 }

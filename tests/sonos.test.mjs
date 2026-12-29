@@ -207,9 +207,10 @@ test('Sonos · Pause bestätigt Ist und Soll auch nach verzögerter Rückmeldung
   assert.ok(monitor.snapshot('events').events.some(e=>e.text.includes('current_value=0 · target_value=0')));
   await refresh(ctx,client);
   await refresh(ctx,client);
-  assert.equal(events.length,1);
-  await runtime.command(play.id,10000,'0');
   assert.deepEqual(values(),[[play.id,0,0],[play.id,0,0]]);
+  events.length=0;
+  await runtime.command(play.id,10000,'0');
+  assert.deepEqual(values(),[[play.id,0,0]]);
   assert.equal(play.last_value,1);
   await refresh(ctx,client);
   assert.deepEqual(values().at(-1),[play.id,1,1]);
@@ -251,6 +252,7 @@ test('Sonos · externer Start und Pause über HiH-WebSocket samt Senderwechsel',
   await check('PLAYING','Radio A',1);
   await check('PAUSED_PLAYBACK','',0);
   await check('PLAYING','Radio B',1);
+  await check('PLAYING','Radio B',1); // one confirmation after rapid off/on
   await check('PLAYING','Radio C',1);
   frames.length=0;
   await read('PLAYING','Radio C');
