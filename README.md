@@ -1,4 +1,4 @@
-# vHiH Manager · Alpha 7.25
+# vHiH Manager · Alpha 7.33
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
@@ -57,7 +57,7 @@ Wähle beim Anlegen im Modul den Übertragungsweg **homee in homee** und anschli
 
 - Gib dem Gerät für homee einen eigenen Namen, ein Symbol und ein Node-Profil. Der Suchdialog enthält die 381 Attributtypen, 146 Profile und 80 Node-Symbole des vorliegenden homee-Katalogs sowie das Standardsymbol. Suche nach Namen, ID oder Symbolkennung. Weitere Typen und Profile lassen sich als Zahl, Symbole als `nodeicon_…` eingeben. Du kannst auch eine Profil-ID eingeben. Welche Profile die App darstellt, hängt von den gewählten Attributen ab.
 - Aktiviere die gewünschten Attribute und benenne sie. Die Liste enthält die vom Modul bereitgestellten Funktionen. Die Attribut-ID bleibt erhalten. Wähle den homee-Attributtyp aus der Liste oder gib eine eigene Typ-ID ein. Die Einheit ist frei wählbar (% und °C im Klartext). Die Werte und Grenzen werden nicht umgerechnet. Bei gleichem Typ erhalten die Attribute unterschiedliche Instanzen. Für **editable 1** ist ein passendes Steuerziel erforderlich. **editable 0** sperrt Schreibbefehle.
-- **Statusquelle** bestimmt den angezeigten Ist- und Sollwert. **Steuerziel** bestimmt den Empfänger eines homee-Befehls. **Nur lesen** sperrt Befehle für dieses vHiH-Attribut. Zur Auswahl stehen Kanäle desselben Geräts mit gleichem Typ, gleicher Einheit und gleichem Wertebereich.
+- **Statusquelle** bestimmt den angezeigten Ist- und Sollwert. **Steuerziel** bestimmt den Empfänger eines homee-Befehls. **Nur lesen** sperrt Befehle für dieses vHiH-Attribut. Alle Attribute desselben Geräts stehen als Statusquelle zur Wahl, auch ausgeblendete. Suche nach Namen oder ID. Nur das Steuerziel muss zu Typ, Einheit und Bereich des ursprünglichen Kanals passen. Bei abweichendem Wertebereich eines steuerbaren Attributs liefert die Quelle ausschließlich Text. Die Zahlenwerte stammen dann vom Steuerziel.
 - Beispiel für einen Shelly mit zwei Relais. Wählst du Kanal 0 als Quelle und Kanal 1 als Ziel, schaltet homee Kanal 1. Die Anzeige folgt weiterhin Kanal 0. Für die direkte Rückmeldung wähle auf beiden Seiten denselben Kanal.
 - Mit **Modulvorgabe** und anschließendem Speichern entfernst du die eigene Zuordnung. Prüfe vor dem Speichern vorhandene Automationen. Der Dienst startet neu. Lokale Bedienung und MQTT verwenden weiterhin die ursprünglichen Modulkanäle.
 
@@ -77,11 +77,11 @@ Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusm
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.25.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.33.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.25.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.33.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -93,7 +93,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.25.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.33.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -116,6 +116,7 @@ Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbei
 - **Philips Hue** · Auf `/hue` die lokale IP der physischen Hue Bridge speichern, die Link-Taste drücken und koppeln. Danach den Dienst starten oder neu starten. Die übernommenen Lampen, Räume, optionalen Zonen, unterstützten Taster und Sensoren erscheinen automatisch. Helligkeit, Farbe und Weißtemperatur stehen je nach Ausstattung zur Verfügung. Panel, Ereignisabruf mit Ruheprüfung, Live-Log und Diagnose stammen aus dem Hue-Projekt.
 - **Z-Wave JS UI** · [Server einrichten oder vorhandenen Server verwenden](#z-wave-js-ui).
 - **Sonos** · [Räume suchen und steuern](#sonos).
+- **Roborock** · [Saugroboter anmelden und steuern](#roborock).
 - **Bosch Home Connect** · [Hausgeräte über das Home-Connect-Konto überwachen](#bosch-home-connect).
 - **Bosch Smart Home** · [Controller koppeln und Geräte auswählen](#bosch-smart-home).
 - **Shelly** · Schalter und Steckdosen ab Gen 2 mit lokaler RPC-Schnittstelle ohne Passwort. Pro Shelly wird ein Gerät mit einzeln schaltbaren Kanälen angelegt. Der Manager fragt den Zustand alle zehn Sekunden ab.
@@ -125,6 +126,35 @@ Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbei
 - [homee-Tool öffnen ↗](http://homee-tool.de/)
 
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
+
+### Roborock
+
+Ab Alpha 7.26 enthält das 64-Bit-Image für ARM64 und AMD64 die Python-Laufzeit und [python-roborock 6.2.1](https://pypi.org/project/python-roborock/6.2.1/). Der erste Build lädt zusätzliche Pakete. Auf ARM32 bleiben die anderen Module verfügbar. Die Roborock-Anbindung ist eine Beta für Geräte mit V1- oder B01-Q10-Protokoll. Voraussetzung sind Internetzugang und ein in der Roborock-App eingerichtetes Konto.
+
+1. Unter **Module → Roborock → ＋ Roboter anlegen** die E-Mail-Adresse der Roborock-App eintragen. **Code anfordern** anklicken. Den Dialog geöffnet lassen.
+2. Den zugeschickten Einmalcode eingeben und **Anmelden** wählen. Das Konto gilt für alle Roboter. Eine erneute Anmeldung ersetzt die Sitzung. Der Manager speichert die Sitzung in `data/roborock.json`. Schütze diese Datei und deine Backups. Den Code speichert der Manager nicht auf der Festplatte.
+3. **Roboter abrufen**, Geräte auswählen und bei Bedarf umbenennen. Bei weiteren Importen genügt die gespeicherte Sitzung. Je nach Betriebsart lokal, HiH oder MQTT auswählen und speichern. Für MQTT-Steuerung die Schreibfreigabe aktivieren.
+4. Unter **Geräte** stehen Start, Pause, Stopp und Rückkehr zur Ladestation bereit. Der Manager fragt den Status während der Reinigung und Rückfahrt alle 15 Sekunden ab, sonst alle 45 Sekunden. Nach einem Befehl fragt er nach etwa 1,5 Sekunden erneut ab. Bei Verbindungsfehlern verlängert er die Wartezeit.
+
+HiH verwendet das Impulsrelais-Profil 43 und das Symbol `nodeicon_remote`. Start/Fortsetzen, Pause, Stopp und Rückkehr zur Station sind Impulse des Typs 304 mit eigenen Instanzen. Der Betriebsstatus zeigt den tatsächlichen Zustand. MQTT Discovery verwendet zurückspringende Schalter am selben Gerät.
+
+**Roborock-Status ab Alpha 7.33**
+
+Die Gerätezuordnung folgt wieder der Reihenfolge von Alpha 7.30. Standardmäßig aktualisieren Statusmeldungen nur den Statuskanal. Zum Testen im Expertenmodus bei „Start / Fortsetzen“ die Statusquelle „Status“ wählen, Typ 304, Einheit `text`, Bearbeitbar 1 und Steuerziel „Start / Fortsetzen“ verwenden. Der Taster übernimmt dann den gemeldeten Ist- und Sollwert (0 oder 1) und den Text. Der Wert kann während der Reinigung auf 1 bleiben. Für das normale Rückspringen wieder den Taster selbst als Quelle wählen. Der separate Status verwendet Typ 2 und die Einheit `text`. In `data` steht der gemeldete Zustand, etwa „Lädt“, „Raumreinigung“ oder „Pausiert“. Bei einer aktiven Reinigung sind `current_value` und `target_value` 1, sonst 0. Bei Profil 43 kann die Geräteübersicht der homee-App weiterhin Striche zeigen. Bei falschen Tastenbeschriftungen zunächst über den Manager bedienen und die Zuordnung in homee überprüfen.
+
+**Reinigung auswählen (V1, Beta ab Alpha 7.27)**
+
+Öffne unter **Geräte** deinen Roboter und klappe **Räume, Zonen und Reinigungsmodus** auf. Wähle einen oder mehrere Räume, zeichne bis zu fünf Rechtecke auf der aktuellen Karte oder wähle die gesamte Wohnung. Jede Zone muss mindestens 50 × 50 cm groß sein. Der Manager lädt die Karte bei Bedarf und schreibt sie nicht auf die Festplatte. Ohne kalibrierte Karte entfällt die Zonenauswahl.
+
+Wähle den gewünschten Modus oder behalte die Geräteeinstellung bei. Die angebotenen Modi hängen vom Modell ab. Ein Moduswechsel kann auch nach dem Auftrag bestehen bleiben. Starte die Auswahl mit der Schaltfläche unter dem Modus. Bei einem Etagenwechsel oder nach zehn Minuten die Auswahl neu laden. Zum Fortsetzen einer pausierten Reinigung den oberen Startknopf verwenden. Die bisherigen HiH- und MQTT-Kanäle bleiben erhalten.
+
+**Reinigungsprogramme ab Alpha 7.29**
+
+Wähle Bereich und Modus am Roboter, öffne **Als Reinigungsprogramm speichern** und vergib einen Namen. Beim Speichern startet der Bridge-Dienst neu. Es wird keine Reinigung ausgelöst. Jedes Programm erscheint als eigener Impulstaster am Roboter und übernimmt dessen Anbindung und MQTT-Schreibfreigabe. Unter **Ersetzen** kannst du ein Programm mit derselben Attribut-ID neu belegen. Weitere Programmstarts sind während eines Befehls und vier Sekunden danach gesperrt.
+
+Beim Update von 7.28 übernimmt der Manager die bisherigen Programme und reserviert ihre alten Geräte-IDs. War ein Programm pausiert, kannst du es durch Ersetzen wieder aktivieren. Wenn der Roboter bisher nur lokal eingebunden war, wähle für ihn unter **Bearbeiten** den gewünschten Übertragungsweg. Prüfe Homeegramme, die bisher ein separates Gerät oder den alten Ein/Aus-Schalter verwendet haben. Zum Pausieren gibt es jetzt einen eigenen Taster. Ein bereits in homee gespeichertes Gerät wird durch das Update nicht automatisch aus homee gelöscht.
+
+Gespeichert werden Etage, Modus und gegebenenfalls Raumkennungen und Namen oder Zonenkoordinaten. Nach einer neuen Kartierung Zonen vor dem nächsten automatischen Start neu auswählen, da sich die Koordinaten auch bei gleicher Etagenkennung ändern können.
 
 ### Bosch Home Connect
 
@@ -395,6 +425,6 @@ Nur in einem zugriffsbeschränkten Heimnetz verwenden. Das Panel verwendet HTTP 
 
 ## Entwicklung
 
-OpenSSL, Node.js 22 oder 24, `npm ci --ignore-scripts` und `npm test`. Aedes ist ausschließlich der lokale Testbroker. Im Docker-Image werden nur Laufzeitabhängigkeiten installiert. Für den lokalen Erststart ohne HiH `MANAGER_LOCAL=1 PANEL_BIND=127.0.0.1 npm start` verwenden. Alle Screenshots zeigen Testdaten.
+Für die lokale Entwicklung OpenSSL und Node.js 22 oder 24 installieren und `npm ci --ignore-scripts` ausführen. Im Docker-Image werden nur Laufzeitabhängigkeiten installiert. Für den lokalen Erststart ohne HiH `MANAGER_LOCAL=1 PANEL_BIND=127.0.0.1 npm start` verwenden. Alle Screenshots zeigen Testdaten.
 
 [Mobile Ansicht](docs/mobile.png)

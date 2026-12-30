@@ -1,3 +1,4 @@
+import {robotSetup,RobotError} from './roborock.mjs';
 import * as catalog from './homee-catalog.mjs';
 import {wavePair} from './zwave-pair.mjs';
 import {homeConnect,ConnectError} from './homeconnect.mjs';
@@ -34,14 +35,14 @@ import {checkHomeePorts} from './ports.mjs';
 import {withdraw} from './outputs/mqtt.mjs';
 const {config,creds,identity}=init();
 const port=Number(process.env.PANEL_PORT||8100);
-const appliances=homeConnect(),zui=waveHost();
+const robots=robotSetup(),appliances=homeConnect(),zui=waveHost();
 const zwave=waveSetup(),manageWave=wavePair(zwave.invalidate),bosch=boschSetup(),sonos=sonosSetup();
 let boschScanning=false;
 const motion=motionSetup(),velux=veluxSetup();
 let searching,scanning=false,veluxScanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
-const files={'/homeconnect.js':'text/javascript','/expert.js':'text/javascript','/zwave.js':'text/javascript','/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
+const files={'/roborock.js':'text/javascript','/homeconnect.js':'text/javascript','/expert.js':'text/javascript','/zwave.js':'text/javascript','/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
   '/panel.css':'text/css','/monitor.css':'text/css','/bridge.svg':'image/svg+xml'};
 const basic='Basic '+Buffer.from('admin:'+creds.admin).toString('base64');
 
@@ -53,7 +54,12 @@ function start(){
   child=proc;
   const session=new AbortController();
   proc.once('exit',()=>session.abort());
-  proc.on('message',({id,data,watch})=>{
+  proc.on('message',({id,data,watch,robot})=>{
+    if(robot){
+      const reply=result=>{if(proc.connected)proc.send({view:'robot',command:{id:robot.id,result}},()=>{})};
+      robots.execute(config,robot).then(reply,()=>reply(null));
+      return;
+    }
     if(!watch)return waiting.get(id)?.(data);
     for(const d of config.devices||[]){
       if(!d.enabled||d.module!=='homeconnect')continue;
@@ -85,13 +91,13 @@ function workerRequest(view,command){
   return new Promise(resolve=>{
     const id=++seq;
     const finish=data=>{clearTimeout(timer);waiting.delete(id);resolve(data)};
-    const timer=setTimeout(()=>finish(null),view==='velux-search'?45000:command?15000:3000);
+    const timer=setTimeout(()=>finish(null),command?.rid?.startsWith('roborock-')?51000:view==='velux-search'?45000:command?15000:3000);
     waiting.set(id,finish);
     child.send({id,view,command},err=>{if(err)finish(null)});
   });
 }
 function publicConfig(){
-  return {waveHost:zui.status(),homeConnectPaired:appliances.paired(),output:config.output||{mode:"hih"},ip:config.ip,paired:paired(config),canStart:runnable(config),...publicModules(config),zone:config.zone,
+  return {robotAvailable:robots.available(),robotPaired:robots.paired(),waveHost:zui.status(),homeConnectPaired:appliances.paired(),output:config.output||{mode:"hih"},ip:config.ip,paired:paired(config),canStart:runnable(config),...publicModules(config),zone:config.zone,
     abfrageintervall:config.abfrageintervall,state:child?'active':wanted?'activating':'inactive'};
 }
 async function api(req,res){
@@ -140,7 +146,7 @@ async function api(req,res){
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/homeconnect/pair','/api/homeconnect/search','/api/zwave/install','/api/zwave/manage','/api/zwave/search','/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/roborock/selection','/api/roborock/clean','/api/roborock/code','/api/roborock/login','/api/roborock/search','/api/homeconnect/pair','/api/homeconnect/search','/api/zwave/install','/api/zwave/manage','/api/zwave/search','/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
   let raw='';
@@ -150,6 +156,17 @@ async function api(req,res){
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if(path.startsWith('/api/roborock/')){
+    if(!robots.available())return error('Roborock benötigt den 64-Bit-Container des Managers.',503);
+    try{
+      const op=path.split('/').pop();
+      if(['selection','clean'].includes(op)&&!child?.connected)return error('Bridge-Dienst starten.',503);
+      const result=await robots.panel(op,input,config);
+      if(op==='clean'&&child?.connected)child.send({view:'robot-refresh',command:{nodeId:input.nodeId}},()=>{});
+      return json(result);
+    }
+    catch(e){return error(e instanceof RobotError?e.message:'Roborock-Anfrage fehlgeschlagen.',502)}
+  }
   if(path==='/api/zwave/manage'){
     try{return json(manageWave(input))}
     catch(e){return error(e instanceof WaveError?e.message:'Z-Wave-Vorgang fehlgeschlagen.',409)}
@@ -224,7 +241,7 @@ async function api(req,res){
   if(path==='/api/control'){
     const {nodeId,rid,type,value,instance=0}=input||{};
     if(!Number.isInteger(instance)||instance<0||instance>999||
-      (instance&&!(rid==='zwave-'+nodeId&&[1,2].includes(type))&&!(type===1&&['shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId,'sonos-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
+      (instance&&!(rid==='zwave-'+nodeId&&[1,2].includes(type))&&!(type===1&&['shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId,'sonos-'+nodeId,'roborock-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
     if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||!Number.isFinite(value)||
       !(type===6?rid==='bosch-'+nodeId&&value>=5&&value<=30&&Number.isInteger(value*2):
         [1,2,23,42,15,135].includes(type)&&Number.isInteger(value)))
@@ -273,7 +290,9 @@ async function api(req,res){
       if(input?.revision!==(config.revision||0))return error('Liste wurde geändert. Bitte neu laden.',409);
       let updated,commit,hue;
       try{
-        if(input.action==='expert'){
+        if(input.action==='robot-program'){
+          updated=await robots.saveProgram(config,input);
+        }else if(input.action==='expert'){
           updated=structuredClone(config);
           updated.revision=(config.revision||0)+1;
           if(!config.devices?.some(d=>d.id===input.id)){
@@ -282,6 +301,8 @@ async function api(req,res){
           }
         }else if(input.module==='hue'&&input.action==='edit'){
           updated=renameHue(config,input,await workerRequest('devices'));
+        }else if(input.module==='roborock'&&input.action==='add'){
+          updated=robots.prepare(config,input);
         }else if(input.module==='homeconnect'&&input.action==='add'){
           updated=appliances.prepare(config,input);
         }else if(input.module==='zwave'&&input.action==='add'){
@@ -367,6 +388,7 @@ server.listen(port,process.env.PANEL_BIND||'0.0.0.0',()=>{
 });
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{
   server.close();
+  robots.close();
   await stop();
   process.exit(0);
 });

@@ -86,7 +86,7 @@ export function createMonitor(mode='hih',route=()=>mode) {
     if(usesHih(mode)&&model && !sockets.size) problems.push('Kein offener homee-WebSocket.');
     const devices=[];
     for (const {node,kind,missing,rid,pins,labels,stale,hihFields,expert,window:isWindow,issue:moduleIssue} of index.values()) {
-      const paused=missing&&['homeconnect','zwave','sonos','bosch','shelly','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
+      const paused=missing&&['roborock','homeconnect','zwave','sonos','bosch','shelly','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
       if(missing&&!paused) problems.push('#'+node.id+' '+node.name+' · reserviert, im Abruf nicht enthalten');
       else if(!paused&&moduleIssue) problems.push('#'+node.id+' '+node.name+' · '+moduleIssue);
       else if(!paused&&node.state===2) problems.push('#'+node.id+' '+node.name+' · als unerreichbar gemeldet');
@@ -99,9 +99,9 @@ export function createMonitor(mode='hih',route=()=>mode) {
         output:route(node.id),mqtt:supported({node,missing,kind},model.controls?.get(node.id)),
         status:paused?'paused':missing?'missing':node.state===2?'offline':'present',
         attrs:node.attributes.map(a=>({id:a.id,name:a.name,type:a.type,unit:a.unit,instance:a.instance,
-          ...(expert?{hih:expert.ids.includes(a.id)}:kind==='bosch'&&hihFields?{hih:hihFields.has(a.id)}:{}),
-          ...(['homeconnect','zwave','sonos','bosch','modbus','mqtt'].includes(kind)?{display:stale?.has(a.id)?'Kein aktueller Wert':
-            ['homeconnect','zwave','sonos','bosch'].includes(kind)&&a.unit==='text'?a.data:['bosch','zwave'].includes(kind)&&a.type===14?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
+          ...(expert?{hih:expert.ids.includes(a.id)}:['bosch','roborock'].includes(kind)&&hihFields?{hih:hihFields.has(a.id)}:{}),
+          ...(['roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt'].includes(kind)?{display:stale?.has(a.id)?'Kein aktueller Wert':
+            ['roborock','homeconnect','zwave','sonos','bosch'].includes(kind)&&a.unit==='text'?a.data:['bosch','zwave'].includes(kind)&&a.type===14?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
           value:a.current_value,target:a.target_value,editable:a.editable,min:a.minimum,max:a.maximum}))});
     }
     const result={mode,broker,started,now:Date.now(),uptime:Math.floor(process.uptime()),lastHue,hue,

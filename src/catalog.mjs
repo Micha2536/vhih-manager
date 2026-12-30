@@ -9,6 +9,7 @@ export const catalog=[
   {id:'hue',name:'Philips Hue',description:'Lichter, Räume, Zonen und Sensoren automatisch von der Hue Bridge übernehmen.'},
   {id:'shelly',name:'Shelly',description:'Schalter und Steckdosen mit lokaler RPC-Schnittstelle ab Gen 2 verbinden.'},
   {id:'bosch',name:'Bosch Smart Home',description:'Controller lokal koppeln und Geräte nach Raum auswählen. Heizung und Schalter steuern.'},
+  {id:'roborock',name:'Roborock',description:'Saugroboter über das Roborock-Konto verbinden. Reinigung starten, pausieren und zur Station schicken.'},
   {id:'homeconnect',name:'Bosch Home Connect',description:'Hausgeräte über das Home-Connect-Konto verbinden. Betrieb, Tür und Programmfortschritt verfolgen.'},
   {id:'zwave',name:'Z-Wave JS UI',description:'Verbundene Geräte vom lokalen Z-Wave JS Server abrufen, auswählen und steuern.'},
   {id:'sonos',name:'Sonos',description:'Lautsprecher im Heimnetz finden, Räume auswählen und die Wiedergabe steuern.'},
@@ -80,6 +81,13 @@ export function changeDevice(cfg,input){
       delete device.channel;
       delete device.fields;
       delete device.meters;
+    }
+    if(module==='roborock'){
+      const source=current?.source||input.source;
+      if(!/^[a-f0-9]{64}$/.test(source?.key)||devices.some(d=>d!==device&&d.module===module&&d.source.key===source.key))
+        throw Error('Roboter fehlt oder ist bereits vorhanden.');
+      device.source={key:source.key,model:source.model};
+      device.robotVersion=2;
     }
     if(module==='homeconnect'){
       const source=current?.source||input.source;

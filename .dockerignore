@@ -7,3 +7,5 @@
 !web/*.js
 !web/*.css
 !web/*.svg
+!src/robot_bridge.py
+!src/roborock-requirements.txt

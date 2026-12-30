@@ -27,6 +27,7 @@ export function equal(a,b){
   const x=Buffer.from(a), y=Buffer.from(b);
   return x.length===y.length && timingSafeEqual(x,y);
 }
+import {migrateRobots} from './robot-programs.mjs';
 export function init(){
   process.umask(0o077);
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -43,5 +44,6 @@ export function init(){
     throw Error('Zugangsdaten oder Identität unvollständig');
   if(config.hue || config.shelly)throw Error('Das alte hihmodul-Datenformat muss separat migriert werden.');
   if (config.ip && !localIp(config.ip)) throw Error('Ungültige lokale Hue-IP');
+  migrateRobots(config);
   return {config,creds,identity};
 }

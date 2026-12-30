@@ -246,3 +246,22 @@
 #exCatalog div button{display:flex;justify-content:space-between;align-items:center;width:100%;white-space:normal;text-align:left;gap:12px;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:12px 8px;overflow-wrap:anywhere}
 #exCatalog div button[aria-pressed=true],#exCatalog div button:hover{background:#f2efff;color:var(--purple)}
 #exCatalog div small{font-weight:400;text-align:right}
+#deviceEditor[data-module=roborock]{width:min(590px,95vw);max-height:92dvh}
+[data-module=roborock] #sourceFields{display:grid;gap:12px}
+[data-module=roborock] .motorChoice{margin:8px 0}
+[data-module=roborock] .channelGroup:has(input:disabled){background:#f6f7fb}
+.integration.roborock .tile{color:#bd384c;background:#ffedf1}
+.robotPlan{margin-top:12px;border-top:1px solid #dfe1ef;padding-top:12px}
+.robotPlan summary{cursor:pointer;color:#5742df;font-size:15px;font-weight:650;display:list-item}
+.robotPlan>div,.robotPlan label{display:grid;gap:12px;margin:12px 0;grid-template-columns:minmax(0,1fr)}
+.robotPlan [hidden]{display:none!important}
+.robotPlan p{font-size:14px;color:#565c76;margin:8px 0}
+.robotPlan canvas{display:block;width:100%;max-width:620px;height:auto;touch-action:none;cursor:crosshair;margin:10px auto;background:#eef0fa;border-radius:12px}
+.robotPlan button{white-space:normal;overflow-wrap:anywhere}
+.robotPlan>button{margin-top:8px;font-size:14px}
+.dev .robotPlan>summary{display:flex;min-height:44px;align-items:center;justify-content:space-between}
+.dev .robotPlan:not([open])>summary:after{transform:none}
+.robotPlan details{border-top:1px solid #dfe1ef;margin-top:8px}
+.dev .robotPlan details summary{display:flex;align-items:center;min-height:44px}
+.dev .robotPlan details:not([open]) summary:after{transform:none}
+.robotPlan details :is(input,select){width:100%;min-width:0}

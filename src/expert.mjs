@@ -26,7 +26,12 @@ function kitchen(device){
   return device?.module==='homeconnect'&&/(?:^|\s)(Oven|Dishwasher)$/i.test(device.source.model?.trim()||'');
 }
 
+function robotStatus(a,device){
+  return device?.module==='roborock'&&a.type===45&&a.instance===0;
+}
+
 function output(a,device){
+  if(robotStatus(a,device))return {type:2,unit:'text'};
   if(kitchen(device)&&a.type===2)return {type:3,unit:'%'};
   if(device?.module==='motionblinds'&&a.type===195){
     const type=device.source.voltageType??45;
@@ -59,7 +64,7 @@ export function validateExpert(node,input){
   const fields=input.fields.map(f=>{
     const slot=byId.get(f?.id);
     const matches=a=>a&&a.type===slot.type&&a.unit===slot.unit&&a.minimum===slot.minimum&&a.maximum===slot.maximum;
-    if(!slot||used.has(f.id)||!clean(f.name,100)||!matches(byId.get(f.read)))fail();
+    if(!slot||used.has(f.id)||!clean(f.name,100)||!byId.has(f.read))fail();
     const target=byId.get(f.write);
     if(f.write!==null&&(!matches(target)||!target.editable))fail();
     used.add(f.id);
@@ -83,6 +88,13 @@ export function validateExpert(node,input){
 
 // Share the same defaults between the editor and the HiH projection.
 // The original numeric channels remain unchanged for the panel and MQTT.
+function robotPlan(device,node){
+  const fields=node.attributes.map(a=>({
+    id:a.id,name:a.name,read:a.id,write:a.editable?a.id:null,editable:a.editable,...output(a,device)
+  }));
+  return {name:node.name,profile:node.profile,image:node.image,fields};
+}
+
 function kitchenPlan(device,node){
   const fields=node.attributes.slice(0,4).map(a=>({
     id:a.id,name:a.name,read:a.id,write:null,editable:0,...output(a,device)
@@ -173,13 +185,17 @@ export function createProjection(entries,config){
   for(const {node,rid,hihFields} of entries){
     const device=config.devices?.find(d=>d.id===node.id);
     const hue=config.hueExperts?.[node.id];
-    const plan=device?(restoredPlan(device,node)??(kitchen(device)?kitchenPlan(device,node):null)):
+    const plan=device?(restoredPlan(device,node)??(device.module==='roborock'?robotPlan(device,node):kitchen(device)?kitchenPlan(device,node):null)):
       hue?.rid===rid?hue?.plan:null;
     if(!plan){
       for(const a of node.attributes)if(a.editable&&(!hihFields||hihFields.has(a.id)))commands.set(a.id,a.id);
       continue;
     }
     const fields=validateExpert(node,plan).fields;
+    if(device?.module==='roborock'){
+      const status=node.attributes.find(a=>robotStatus(a,device));
+      fields.sort((a,b)=>Number(b.id===status?.id)-Number(a.id===status?.id));
+    }
     const attrs=new Map(node.attributes.map(a=>[a.id,a]));
     // Reserve original instances before assigning collisions to retyped slots.
     const used=new Set(),formats=new Map();
@@ -194,8 +210,25 @@ export function createProjection(entries,config){
       used.add(type+':'+instance);
       formats.set(f.id,{type,instance,unit:unit==='%'||unit==='°C'?encodeURIComponent(unit):unit});
     }
+    // A measurement must never expand the command range of a writable slot.
+    function textOnly(f){
+      if(f.write===null)return false;
+      const source=attrs.get(f.read),target=attrs.get(f.write);
+      return source.minimum!==target.minimum||source.maximum!==target.maximum;
+    }
     function project(f,a){
+      if(textOnly(f)){
+        const target=attrs.get(f.write);
+        const unit=a.unit==='%25'?'%':a.unit==='%C2%B0C'?'°C':a.unit;
+        const data=a.unit==='text'?a.data:(a.current_value==null?'–':[a.current_value,unit].filter(v=>v!==''&&v!=null).join(' '));
+        return {...target,...formats.get(f.id),id:f.id,name:f.name,unit:'text',data:data||'–',
+          editable:1,last_value:target.last_value??0,last_changed:a.last_changed};
+      }
       const result={...a,...formats.get(f.id),id:f.id,name:f.name,editable:f.write===null?0:1,last_value:a.last_value??0};
+      if(robotStatus(a,device)&&result.type===2&&result.unit==='text'){
+        result.maximum=100;
+        if(!result.data)result.data='–';
+      }
       if(device?.module==='motionblinds'&&a.type===195&&result.unit==='text'){
         const v=a.current_value;
         result.data=Number.isFinite(v)&&v>0?v.toFixed(2).replace('.',',')+' V':'–';
@@ -206,7 +239,8 @@ export function createProjection(entries,config){
     plans.set(node.id,{
       summary:{name:plan.name,profile:plan.profile,ids:fields.map(f=>f.id)},
       inventory:n=>({...n,name:plan.name,image:plan.image,profile:plan.profile,attributes:fields.map(f=>project(f,attrs.get(f.read)))}),
-      events:a=>fields.filter(f=>f.read===a.id).map(f=>project(f,a))
+      events:a=>fields.filter(f=>f.read===a.id||(textOnly(f)&&f.write===a.id))
+        .map(f=>project(f,f.read===a.id?a:attrs.get(f.read)))
     });
   }
   return {plans,commands};

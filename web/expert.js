@@ -27,10 +27,10 @@ const openExpert=(()=>{
     return box;
   }
   // Only render one long list at a time, even on multi-device imports.
-  function picker(title,entries,initial,image=false){
+  function picker(title,entries,initial,image=false,source=false){
     const button=el('button',null,'exPicker');
     button.type='button';
-    const display=id=>entries[id]?(image?entries[id]:id+' · '+entries[id]):id;
+    const display=id=>source?entries[id]:entries[id]?(image?entries[id]:id+' · '+entries[id]):id;
     function set(id){
       button.value=String(id);
       button.textContent=display(button.value);
@@ -41,7 +41,7 @@ const openExpert=(()=>{
     button.onclick=()=>{
       const modal=el('dialog'),form=el('form'),query=el('input'),list=el('div'),count=el('small');
       modal.id='exCatalog';modal.setAttribute('aria-label',title);
-      query.type='search';query.placeholder=image?'Name oder nodeicon_…':'Name oder ID';
+      query.type='search';query.placeholder=source?'Attributname oder ID':image?'Name oder nodeicon_…':'Name oder ID';
       query.setAttribute('aria-label',query.placeholder);
       const back=el('button','Zurück'),custom=el('button','Eigene Kennung verwenden');
       back.type=custom.type='button';back.onclick=()=>modal.close();
@@ -54,11 +54,11 @@ const openExpert=(()=>{
         const id=image?raw:String(Number(raw));
         const valid=image?/^nodeicon_[a-zA-Z0-9_]{1,60}$/.test(raw):
           /^\d+$/.test(raw)&&+raw<=65535&&(+raw>0||title==='Node-Profil');
-        custom.hidden=!valid||Object.hasOwn(entries,id);
+        custom.hidden=source||!valid||Object.hasOwn(entries,id);
         custom.onclick=()=>choose(id);
         const matches=items.filter(([k,v])=>fold(k+' '+v).includes(term));
         matches.sort(([a],[b])=>Number(b===raw)-Number(a===raw));
-        count.textContent=matches.length+' von '+items.length+' · '+(image?'Eigene Kennung mit nodeicon_ eingeben':'Eigene ID direkt eingeben');
+        count.textContent=matches.length+' von '+items.length+(source?' Quellen':' · '+(image?'Eigene Kennung mit nodeicon_ eingeben':'Eigene ID direkt eingeben'));
         list.replaceChildren();
         for(const [k,v] of matches){
           const row=el('button',v);
@@ -96,6 +96,8 @@ const openExpert=(()=>{
       grid.append(label('Name in homee',name),label('Node-Symbol',icon),label('Node-Profil',profile));
       area.append(grid,summary);
       let dirty=false;
+      const sources=Object.fromEntries(d.fields.map(b=>[b.id,
+        (b.read.startsWith(b.name)?b.read:b.name+' · '+b.read)+' · Typ '+b.type+' · #'+b.id]));
       const rows=d.fields.map(a=>{
         const f=old?.fields.find(x=>x.id===a.id);
         const box=el('article',null,'exField');
@@ -108,7 +110,7 @@ const openExpert=(()=>{
         const attr=nameBox(f?.name??a.name,100);
         const compatible=d.fields.filter(b=>a.type===b.type&&a.unit===b.unit&&a.min===b.min&&a.max===b.max);
         const option=(b,key)=>[b.id,b[key]+' · #'+b.id];
-        const read=fill(compatible.map(b=>option(b,'read')),f?.read??a.id);
+        const read=picker('Statusquelle',sources,f?.read??a.id,false,true);
         const write=fill([['','Nur lesen'],...compatible.filter(b=>b.write).map(b=>option(b,'write'))],
           f?(f.write??''):(a.write?a.id:''));
         const note=el('small','Status und Steuerung verwenden unterschiedliche Kanäle.','exWarn');
@@ -121,6 +123,12 @@ const openExpert=(()=>{
         let lastTarget=f?.write??(a.write?a.id:write.options[0]?.value);
         editable.onchange=()=>{if(editable.value==='1')write.value=lastTarget};
         write.onchange=()=>{lastTarget=write.value};
+        const sourceField=()=>d.fields.find(b=>b.id===Number(read.value));
+        const textOnly=b=>editable.value==='1'&&(b.min!==a.min||b.max!==a.max);
+        read.onchange=()=>{
+          const b=sourceField();
+          unit.value=textOnly(b)?'text':b.output.unit;
+        };
         body.append(label('Attributname',attr),label('homee-Attributtyp',type),label('Einheit (unit)',unit),
           label('Statusquelle',read),label('Bearbeitbar (editable)',editable),label('Steuerziel',write),note);
         function update(){
@@ -128,7 +136,12 @@ const openExpert=(()=>{
           attr.disabled=read.disabled=type.disabled=unit.disabled=editable.disabled=!enabled.checked;
           write.disabled=body.hidden||editable.value==='0';
           if(editable.value==='0')write.selectedIndex=-1;
-          note.hidden=write.disabled||read.value===write.value;
+          const b=sourceField();
+          note.hidden=read.value===a.id.toString()&&(write.disabled||read.value===write.value);
+          note.textContent=textOnly(b)?'Abweichender Wertebereich. Die Quelle liefert nur den Anzeigetext. Der Zahlenbereich bleibt beim Steuerziel.':
+            'Anzeige von '+b.name+(write.disabled?' · Nur lesen':' · Befehl an '+d.fields.find(v=>v.id===Number(write.value))?.name)+'.';
+          if(textOnly(b))unit.value='text';
+          unit.disabled=!enabled.checked||textOnly(b);
         }
         box.onchange=update;update();
         box.append(top,body);area.append(box);
@@ -163,7 +176,7 @@ const openExpert=(()=>{
     const footer=el('div',null,'toolrow');
     footer.append(back,submit);submit.disabled=true;
     const content=el('div');
-    form.append(el('h2','vHiH-Expertenmodus'),el('p','Wähle die Attribute für homee. Die Statusquelle liefert den Wert, das Steuerziel empfängt Befehle. Typ und Einheit gelten für homee. Werte werden nicht umgerechnet. Nur kompatible Steuerziele erlauben editable 1.','explain'),content,status,footer);
+    form.append(el('h2','vHiH-Expertenmodus'),el('p','Wähle die Attribute für homee. Als Statusquelle ist jedes Attribut dieses Geräts wählbar. Das Steuerziel bleibt separat eingestellt. Typ und Einheit gelten für homee. Werte werden nicht umgerechnet. Nur kompatible Steuerziele erlauben editable 1.','explain'),content,status,footer);
     dialog.replaceChildren(form);dialog.showModal();dialog.scrollTop=0;
     dialog.onclose=()=>{if(dialog.firstChild===form)dialog.replaceChildren()};
     try{

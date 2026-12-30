@@ -3,8 +3,8 @@
 const el=id=>document.getElementById(id);
 
 el('portCheck').href='http://'+location.hostname+':7681/vhih-check';
-const moduleKinds=['homeconnect','zwave','sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
-const names={homeconnect:'Bosch Home Connect',zwave:'Z-Wave JS UI',sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
+const moduleKinds=['roborock','homeconnect','zwave','sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
+const names={roborock:'Roborock',homeconnect:'Bosch Home Connect',zwave:'Z-Wave JS UI',sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
 const labels={6:'Solltemperatur',7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
 const directions={module:'Module',panel:'Panel → Hue',in:'Hue → homee',out:'homee → Hue',ack:'Hue bestätigt',hue:'Hue ohne Client',system:'System',error:'Fehler'};
 const states={paused:'Pausiert',present:'Im Bestand',missing:'Fehlt im Abruf',offline:'Unerreichbar'};
@@ -70,12 +70,12 @@ function status(s){
 }
 function deviceControls(card,d){
   const c=d.controls||{};
-  const sonos=d.kind==='sonos';
-  const types=(sonos?[2]:[1,6,2,42,23,15]).filter(t=>c[t]);
+  const sonos=d.kind==='sonos',robot=d.kind==='roborock';
+  const types=(robot?[]:sonos?[2]:[1,6,2,42,23,15]).filter(t=>c[t]);
   const switches=['shelly','mqtt','bosch','zwave'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
   const multi=switches.length>1;
   if(d.kind==='zwave')types.push(...Object.keys(c).filter(k=>k.startsWith('2:')));
-  const signature=JSON.stringify([d.rid,d.name,d.window,switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
+  const signature=JSON.stringify([d.rid,d.name,d.window,robot&&Object.entries(c).map(([k,v])=>[k,v.name]),switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
   if(card.signature!==signature){
     card.signature=signature;
     const toolbar=field('div','','lamp-controls');
@@ -94,7 +94,30 @@ function deviceControls(card,d){
       }
       toolbar.append(now,transport);
     }
+    if(robot&&c[1]){
+      toolbar.classList.add('sonosPlayer');
+      for(const [title,instance,v] of [['Start / Fortsetzen',0,1],['Pause',3,1],['Stopp',2,1],['Ladestation',1,1]]){
+        const button=field('button',title);
+        button.type='button';button.onclick=()=>submit(1,v,instance);
+        transport.append(button);
+      }
+      toolbar.append(transport);
+      const programs=field('div','','sonosTransport');
+      for(const [key,control] of Object.entries(c)){
+        const instance=Number(key.split(':')[1]);
+        if(!(instance>=4))continue;
+        const button=field('button',control.name);
+        button.type='button';button.onclick=()=>submit(1,1,instance);
+        programs.append(button);
+      }
+      if(programs.childElementCount)toolbar.append(field('strong','Reinigungsprogramme'),programs);
+    }
     const render=()=>{
+      if(robot&&c[1]){
+        const attrs=card.device.attrs;
+        toggle.textContent=attrs.find(a=>a.type===45)?.display||'–';
+        transport.children[0].disabled=!!card.device.controls[1].value;
+      }
       if(sonos&&c[1]){
         const state=card.device.controls;
         transport.children[1].textContent=state[1].value?'Pause':'Start';
@@ -196,6 +219,7 @@ function deviceControls(card,d){
     card.children[1].replaceChildren(toolbar);
     if(d.window&&c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. „Position halten“ kann verzögert reagieren. Für einen direkten Stopp den VELUX-Taster verwenden.'));
     else if(c[15])card.children[1].append(field('small','0 % offen · 100 % geschlossen. Die Position aktualisiert sich beim nächsten Abruf.'));
+    else if(robot&&c[1])card.children[1].append(robotPlanner(d.id));
     else if(sonos&&c[1])card.children[1].append(field('small','Wiedergabe und Titelwechsel gelten für die Gruppe. Lautstärke und Stumm gelten für diesen Raum.'));
     else if(d.kind!=='bosch'&&!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
     card.children[1].hidden=!toolbar.children.length;

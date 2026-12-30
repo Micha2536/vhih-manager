@@ -1,3 +1,4 @@
+import robots,{robotReply} from './modules/roborock.mjs';
 import {updateAppliance} from './modules/homeconnect.mjs';
 import {createProjection} from './expert.mjs';
 import {scanVelux,startPair} from './modules/velux.mjs';
@@ -21,6 +22,8 @@ const monitor=createMonitor(mode,route);
 const log=(...args)=>console.log(new Date().toISOString(),'[Manager]',...args);
 let control;
 process.on('message',async ({id,view,command})=>{
+  if(view==='robot-refresh')return robots.refresh(command.nodeId);
+  if(view==='robot')return robotReply(command);
   if(view==='appliance')return updateAppliance(command.haId,command.state);
   if(view==='velux-search'||view==='velux-pair'){
     const data=view==='velux-pair'?await startPair(command):await scanVelux(command,config);

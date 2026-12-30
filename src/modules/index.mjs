@@ -1,3 +1,4 @@
+import roborock from './roborock.mjs';
 import homeconnect from './homeconnect.mjs';
 import {templates} from './modbus-profiles.mjs';
 import {VeluxError} from './velux-window.mjs';
@@ -18,7 +19,7 @@ import bosch from './bosch.mjs';
 import {BoschError} from './bosch-client.mjs';
 import velux from './velux.mjs';
 const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
-const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch,sonos,zwave,homeconnect];
+const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch,sonos,zwave,homeconnect,roborock];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
 export function combine(hue,config,send,monitor,{mqttStateDir}={}){
@@ -38,6 +39,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       const row={node,rid,kind:provider.id,pins:{},missing:!device.enabled};
       if(provider.id==='zwave')row.hihFields=new Set(def.attributes.map(p=>p.aid));
       if(provider.id==='homeconnect')row.hihFields=new Set(def.attributes.slice(0,4).map(p=>p.aid));
+      if(provider.id==='roborock')row.hihFields=new Set(def.attributes.map(a=>a.aid));
       if(provider.id==='sonos')row.hihFields=new Set(def.attributes.filter(p=>p.hih).map(p=>p.aid));
       if(provider.id==='bosch')row.hihFields=new Set(selectedSlots(device).map(i=>def.attributes[i].aid));
       if(provider.id==='velux'&&device.source.window)row.window=true;
@@ -80,7 +82,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         emit(type,value,instance=0,target=value,data,confirm=false){
           const a=node.attributes.find(x=>x.type===type&&x.instance===instance);
           if(!a||!Number.isFinite(value)||value<a.minimum||value>a.maximum)return false;
-          const control=values[keyOf(type,instance)];
+          const control=values[keyOf(type===304&&provider.id==='roborock'?1:type,instance)];
           if(control)control.value=value;
           if(a.current_value===value&&a.target_value===target&&(data===undefined||a.data===data)){
             if(confirm)send({attribute:a},'module');
@@ -107,11 +109,12 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         a.name=field.name;
         node.attributes.push(a);
         if(!a.editable)continue;
-        const key=keyOf(a.type,instance);
+        // Panel and MQTT use binary channels. HiH exposes the actual impulse attribute.
+        const key=keyOf(provider.id==='roborock'&&a.type===304?1:a.type,instance);
         const commandMax=field.commandMax??a.maximum;
         const thermostat=device.module==='bosch'&&a.type===6;
         values[key]={min:thermostat?a.minimum:0,max:commandMax,value:v};
-        if(['mqtt','bosch','sonos','zwave'].includes(device.module))values[key].name=field.name;
+        if(['mqtt','bosch','sonos','zwave','roborock'].includes(device.module))values[key].name=field.name;
         if(field.channel!==undefined)values[key].channel=field.channel;
         const execute=(value,sender)=>ctx.enqueue(async()=>{
           if(!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');

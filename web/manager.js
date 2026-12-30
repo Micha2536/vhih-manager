@@ -113,7 +113,7 @@
     editor.dataset.module=module;
     route.parentElement.hidden=module==='hue';
     extra?.dispose?.();
-    const motor=module==='homeconnect'||module==='zwave'||module==='sonos'||module==='bosch'||module==='motionblinds'||module==='velux';
+    const motor=module==='roborock'||module==='homeconnect'||module==='zwave'||module==='sonos'||module==='bosch'||module==='motionblinds'||module==='velux';
     input('name').parentElement.hidden=motor&&!editing;
     input('name').disabled=motor&&!editing;
     const submit=form.querySelector('[type=submit]');
@@ -165,16 +165,17 @@
   document.addEventListener('expert-device',({detail:d})=>{
     if(config&&!busy)openExpert({action:'expert',id:d.id,rid:d.rid,revision:config.revision},change);
   });
+  window.saveRobotProgram=payload=>change({...payload,action:'robot-program'});
   async function change(payload){
     if(busy){
-      if(payload.experts)throw Error('Aktion läuft bereits. Bitte erneut versuchen.');
+      if(payload.experts||payload.action==='robot-program')throw Error('Aktion läuft bereits. Bitte erneut versuchen.');
       return;
     }
     busy=true;revision++;controls();
     form.querySelector('button[type=submit]').disabled=true;
     try{
       const response=await fetch('/api/modules',{method:'POST',headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},
-        body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(18000)});
+        body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(payload.action==='robot-program'?65000:18000)});
       const data=await response.json();
       if(!response.ok)throw Error(data.error||'Speichern fehlgeschlagen');
       editor.close();
@@ -183,7 +184,7 @@
       notify('Gespeichert. '+(data.canStart?'Der Dienst startet mit der neuen Geräteliste.':'Alle Geräte sind pausiert.'));
       setTimeout(()=>$('reload').click(),1200);
     }catch(error){
-      if(payload.experts)throw error;
+      if(payload.experts||payload.action==='robot-program')throw error;
       if(editor.open)$('formError').textContent=error.message;
       else notify(error.message,true);
     }finally{
@@ -286,11 +287,11 @@
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
       svg.setAttribute('class','i');
       const use=document.createElementNS(svg.namespaceURI,'use');
-      use.setAttribute('href',hue?'#layers':m.id==='homeconnect'?'#layers':m.id==='zwave'?'#net':m.id==='sonos'?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
+      use.setAttribute('href',hue?'#layers':m.id==='roborock'?'#vacuum':m.id==='homeconnect'?'#layers':m.id==='zwave'?'#net':m.id==='sonos'?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
       svg.append(use);icon.append(svg);
       const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
-      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='sonos'?'Räume':m.id==='homeconnect'?'Hausgeräte':['zwave','bosch'].includes(m.id)?'Geräte':m.name)+' anlegen',
+      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='sonos'?'Räume':m.id==='roborock'?'Roboter':m.id==='homeconnect'?'Hausgeräte':['zwave','bosch'].includes(m.id)?'Geräte':m.name)+' anlegen',
         ()=>hue?document.querySelector('button[data-view=settings]').click():add(m.id),hue?'primary':'');
       const heading=el('h2',m.name);
       if(m.id==='velux')heading.append(el('span','Fenster · Beta','windowBeta'));
