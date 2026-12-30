@@ -32,3 +32,8 @@ lan.mac
 /zwave-request
 /zwave-prepared
 /zwave-address
+
+/roborock.json*
+__pycache__/
+
+/tests/
