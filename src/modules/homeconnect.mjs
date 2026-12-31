@@ -27,9 +27,11 @@ function attributes(device){
 const states={Inactive:'Inaktiv',Ready:'Bereit',DelayedStart:'Startvorwahl',Run:'Läuft',Pause:'Pause',
   ActionRequired:'Eingriff erforderlich',Finished:'Fertig',Error:'Fehler',Aborting:'Abbruch',
   Open:'Offen',Closed:'Geschlossen',Locked:'Verriegelt',Unlatched:'Entriegelt'};
-function reset(ctx,fields){
+function reset(ctx,fields,items=[]){
+  // Do not insert an artificial missing reading before a fresh snapshot value.
+  const supplied=new Set(items.filter(item=>['number','string','boolean'].includes(typeof item.value)).map(item=>item.key));
   for(let i=0;i<fields.length;i++){
-    if(i===2||i===3)continue;
+    if(i===2||i===3||supplied.has(fields[i][1]))continue;
     ctx.emit(45,0,i,0,'–');
   }
   ctx.markStale([2,3]);
@@ -41,6 +43,7 @@ export function updateAppliance(id,{items,online,issue,snapshot}){
   const session=registered.get(id);
   if(!session)return;
   const {ctx,missing}=session;
+  ctx.trace?.('fromBackend',snapshot?'Status erhalten':'Home Connect · Ereignis');
   function numeric(index,value,available=true){
     if(available)missing.delete(index);else missing.add(index);
     ctx.markStale([...missing]);
@@ -48,7 +51,7 @@ export function updateAppliance(id,{items,online,issue,snapshot}){
   }
   if(online===false){ctx.online(false,issue);return}
   const fields=attributes(ctx.device);
-  if(snapshot){missing.add(2);missing.add(3);reset(ctx,fields)}
+  if(snapshot){missing.add(2);missing.add(3);reset(ctx,fields,items||[])}
   for(const item of items||[]){
     const i=fields.findIndex(([,key])=>item.key===key);
     if(i<0||item.value==null)continue;
@@ -85,6 +88,7 @@ export default {
   }))})),
   start(ctx){
     const id=ctx.device.source.haId;
+    ctx.trace?.('toBackend','Status und Ereignisse anfordern');
     registered.set(id,{ctx,missing:new Set([2,3])});
     reset(ctx,attributes(ctx.device));
     return ()=>registered.delete(id);

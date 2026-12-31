@@ -169,7 +169,7 @@ const openExpert=(()=>{
   }
 
   return async function(payload,save){
-    const form=el('form'),back=el('button','Zurück'),submit=el('button','Speichern und neu starten','primary');
+    const form=el('form'),back=el('button','Zurück'),submit=el('button','Speichern','primary');
     back.type='button';back.onclick=()=>dialog.close();
     const status=el('p','Attribute werden geladen …');
     status.setAttribute('role','alert');
@@ -193,7 +193,7 @@ const openExpert=(()=>{
         e.preventDefault();
         try{
           const experts=cards.map(c=>c.get());
-          if(payload.action!=='add'&&!await ask('vHiH-Zuordnung speichern?','Geräte- und Attribut-IDs bleiben bestehen. Prüfe bei geänderten Kanälen deine Automationen. Der Dienst startet neu.','Speichern'))return;
+          if(payload.action!=='add'&&!await ask('vHiH-Zuordnung speichern?','Geräte- und Attribut-IDs bleiben bestehen. Prüfe bei geänderten Kanälen deine Automationen.','Speichern'))return;
           submit.disabled=back.disabled=true;
           dialog.oncancel=e=>e.preventDefault();
           try{await save({...payload,experts});dialog.close()}

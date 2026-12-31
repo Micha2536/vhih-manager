@@ -1,8 +1,8 @@
 import {usesMqtt,usesHih} from './outputs/routing.mjs';
-// Only the parent process reads these snapshots. No log files or config keys.
+// Forward event metadata to the local journal. Never include raw payloads.
 import {supported} from './outputs/discovery.mjs';
 
-export function createMonitor(mode='hih',route=()=>mode) {
+export function createMonitor(mode='hih',route=()=>mode,sink) {
   let broker=null;
   function mqtt(ok){
     if(broker===ok)return;
@@ -15,9 +15,11 @@ export function createMonitor(mode='hih',route=()=>mode) {
   function record(direction,text,id,attr,value,type,sender) {
     const row=index.get(id);
     const a=attrIndex.get(attr);
-    history.unshift({seq:++seq,time:Date.now(),direction,text,id,attr,value,sender,
-      name:row && row.node.name,type:type??a?.type,unit:a && a.unit});
-    if (history.length>300) history.pop();
+    const entry={seq:++seq,time:Date.now(),direction,text,id,attr,value,sender,
+      kind:row?.kind,name:row?.node.name,attribute:a?.name,type:type??a?.type,unit:a?.unit};
+    if(sink)return sink(entry);
+    history.unshift(entry);
+    if (history.length>1000) history.pop();
   }
   function read(){lastHue=Date.now()}
   function success(){
@@ -66,16 +68,16 @@ export function createMonitor(mode='hih',route=()=>mode) {
     }
   }
   function update(data,source) {
-    const a=data.attribute;
-    const id=a?a.node_id:data.node.id;
-    const local=source==='local';
-    const output=route(id);
-    const sent=output==='hih'&&sockets.size>0;
-    if(output!=='hih')return record('module',output==='mqtt'?'Status · MQTT':'Status · Lokal',id,a?.id,a?a.current_value:data.node.state);
-    if(index.get(id)?.kind==='sonos'&&a?.type===1&&a.instance===0)
-      return record('module','Wiedergabe · current_value='+a.current_value+' · target_value='+a.target_value,id,a.id,a.current_value);
-    record(source==='module'?'module':local?'system':sent?'in':'hue',source==='module'?(a?'Wert':'Erreichbarkeit'):local?'Lokale Rückmeldung':!sent?'Kein homee-Client':
-      source==='sync'?'Abgleich':a?'Wert':'Erreichbarkeit',id,a && a.id,a?a.current_value:data.node.state);
+    const a=data.attribute,id=a?.node_id??data.node.id;
+    const label=source==='local'?'Lokale Rückmeldung':source==='sync'?'Abgleich':a?'Wert':'Erreichbarkeit';
+    const text=index.get(id)?.kind==='sonos'&&a?.type===1&&a.instance===0
+      ?'Wiedergabe · current_value='+a.current_value+' · target_value='+a.target_value:label;
+    record('fromModule',text,id,a?.id,a?a.current_value:data.node.state);
+  }
+  // Log the projected HiH attribute separately from its backend source.
+  function traffic(direction,text,sender,nodeId,attributeId,value,type){
+    const id=nodeId||attrIndex.get(attributeId)?.node_id;
+    record(direction,text,id,attributeId,value,type,sender);
   }
   function snapshot(view) {
     const problems=[];
@@ -85,14 +87,14 @@ export function createMonitor(mode='hih',route=()=>mode) {
     if(usesMqtt(mode)&&broker===false)problems.push('MQTT-Broker nicht erreichbar.');
     if(usesHih(mode)&&model && !sockets.size) problems.push('Kein offener homee-WebSocket.');
     const devices=[];
-    for (const {node,kind,missing,rid,pins,labels,stale,hihFields,expert,window:isWindow,issue:moduleIssue} of index.values()) {
-      const paused=missing&&['roborock','homeconnect','zwave','sonos','bosch','shelly','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
+    for (const {node,kind,missing,rid,pins,labels,stale,hihFields,expert,watchMode,window:isWindow,issue:moduleIssue} of index.values()) {
+      const paused=missing&&['audio','roborock','homeconnect','zwave','sonos','bosch','shelly','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
       if(missing&&!paused) problems.push('#'+node.id+' '+node.name+' · reserviert, im Abruf nicht enthalten');
       else if(!paused&&moduleIssue) problems.push('#'+node.id+' '+node.name+' · '+moduleIssue);
       else if(!paused&&node.state===2) problems.push('#'+node.id+' '+node.name+' · als unerreichbar gemeldet');
       for(const a of node.attributes) if(a.current_value==null)
         problems.push('#'+a.id+' '+node.name+' · kein aktueller Wert');
-      if(view==='devices') devices.push({id:node.id,name:node.name,profile:node.profile,kind,rid,pins,
+      if(view==='devices') devices.push({id:node.id,name:node.name,profile:node.profile,kind,rid,pins,watchMode,
         ...(expert?{expert}:{}),
         ...(isWindow?{window:true}:{}),
         controls:missing||node.state===2?undefined:model.controls?.get(node.id),
@@ -100,8 +102,8 @@ export function createMonitor(mode='hih',route=()=>mode) {
         status:paused?'paused':missing?'missing':node.state===2?'offline':'present',
         attrs:node.attributes.map(a=>({id:a.id,name:a.name,type:a.type,unit:a.unit,instance:a.instance,
           ...(expert?{hih:expert.ids.includes(a.id)}:['bosch','roborock'].includes(kind)&&hihFields?{hih:hihFields.has(a.id)}:{}),
-          ...(['roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt'].includes(kind)?{display:stale?.has(a.id)?'Kein aktueller Wert':
-            ['roborock','homeconnect','zwave','sonos','bosch'].includes(kind)&&a.unit==='text'?a.data:['bosch','zwave'].includes(kind)&&a.type===14?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
+          ...(['audio','roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt'].includes(kind)?{display:stale?.has(a.id)||(kind==='bosch'&&a.type===14&&a.current_value==null)?'Kein aktueller Wert':
+            ['audio','roborock','homeconnect','zwave','sonos','bosch'].includes(kind)&&a.unit==='text'?a.data:['bosch','zwave'].includes(kind)&&a.type===14?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
           value:a.current_value,target:a.target_value,editable:a.editable,min:a.minimum,max:a.maximum}))});
     }
     const result={mode,broker,started,now:Date.now(),uptime:Math.floor(process.uptime()),lastHue,hue,
@@ -110,5 +112,5 @@ export function createMonitor(mode='hih',route=()=>mode) {
     if(view==='events') result.events=history.slice();
     return result;
   }
-  return {mqtt,read,ready,success,failure,changed,record,report,update,socket,snapshot};
+  return {traffic,mqtt,read,ready,success,failure,changed,record,report,update,socket,snapshot};
 }

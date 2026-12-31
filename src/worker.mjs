@@ -1,3 +1,5 @@
+import {sonosEvent} from './modules/sonos.mjs';
+import {audioReply} from './modules/audio.mjs';
 import robots,{robotReply} from './modules/roborock.mjs';
 import {updateAppliance} from './modules/homeconnect.mjs';
 import {createProjection} from './expert.mjs';
@@ -8,20 +10,39 @@ import {startMqtt} from './outputs/mqtt.mjs';
 import {checkHomeePorts} from './ports.mjs';
 import HomeeAPI from './homeeAPI.mjs';
 import {createMonitor} from './monitor.mjs';
-import {init} from './storage.mjs';
+import {automations} from './automations.mjs';
+import {init,dir} from './storage.mjs';
 import {useHue} from './catalog.mjs';
-import {combine} from './modules/index.mjs';
+import {liveDevices} from './live.mjs';
 import {discover} from './modules/hue/index.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const credentials=init();
 const {config}=credentials;
 const mode=config.output?.mode||'hih';
-const route=routes(config.output);
-const monitor=createMonitor(mode,route);
+let route=routes(config.output);
+const monitor=createMonitor(mode,id=>route(id),process.env.VHIH_LOG_IPC==='1'?event=>{
+  if(process.connected)process.send({event},()=>{});
+}:undefined);
 const log=(...args)=>console.log(new Date().toISOString(),'[Manager]',...args);
-let control;
+let control,reload,detach,flows;
 process.on('message',async ({id,view,command})=>{
+  if(view==='automations'){
+    let data;
+    try{data=flows?.request(command)??{error:'Automationen nicht bereit.'}}
+    catch(e){data={error:e.code?'Automationen konnten nicht gespeichert werden.':e.message}}
+    if(process.connected)process.send({id,data});
+    return;
+  }
+  if(view==='reload'||view==='detach'){
+    let data=false;
+    try{data=view==='reload'?reload?.(init().config):detach?.(command)}
+    catch(e){log('Geräteabgleich fehlgeschlagen',e.name)}
+    if(process.connected)process.send({id,data:!!data});
+    return;
+  }
+  if(view==='sonos-event')return sonosEvent(command);
+  if(view==='audio')return audioReply(command);
   if(view==='robot-refresh')return robots.refresh(command.nodeId);
   if(view==='robot')return robotReply(command);
   if(view==='appliance')return updateAppliance(command.haId,command.state);
@@ -37,11 +58,20 @@ process.on('message',async ({id,view,command})=>{
   }
   if(view==='control'){
     let data=null;
+    monitor.record('panel',command.sender==='Webhook'?'Webhook · Auslösen':'Bedienung',command.nodeId,undefined,command.value,command.type,command.sender||'Panel');
     try{if(control)data=await control(command)}catch{monitor.record('error','Panel-Befehl fehlgeschlagen')}
+    if(!data?.ok)monitor.record('error','Bedienung fehlgeschlagen',command.nodeId);
     if(process.connected)process.send({id,data});
     return;
   }
-  if(['status','events','devices'].includes(view)) process.send({id,data:monitor.snapshot(view)});
+  if(['status','events','devices'].includes(view)){
+    const data=monitor.snapshot(view);
+    if(view==='devices'&&flows){
+      const usage=flows.deviceUsage();
+      for(const device of data.devices)device.automations=usage.get(device.id)||[];
+    }
+    process.send({id,data});
+  }
 });
 process.once('disconnect',()=>process.exit(0));
 
@@ -50,38 +80,81 @@ async function start(){
   let mqtt;
   function send(value,origin){
     const id=value.attribute?.node_id??value.node?.id;
-    if(route(id)==='hih')api?.send(value);
-    if(route(id)==='mqtt')mqtt?.publish(id);
     monitor.update(value,origin);
+    flows?.update(value);
+    if(route(id)==='hih')api?.send(value);
+    if(route(id)==='mqtt')mqtt?.publish(id,false,value);
   }
   const hue=useHue(config)?await discover({config,send,monitor,log}):null;
-  const runtime=combine(hue,config,send,monitor);
-  const model=runtime.model;
-  const nodes=model.entries.map(e=>e.node).filter(n=>route(n.id)==='hih');
-  const hihFields=new Map(model.entries.filter(e=>e.hihFields).map(e=>[e.node.id,e.hihFields]));
-
+  const runtime=liveDevices(hue,send,monitor);
+  try{
+    flows=automations({runtime,monitor,file:dir+'/automations.json'});
+    setInterval(()=>flows.tick(),10000).unref();
+  }catch{monitor.record('error','Automationen nicht geladen. automations.json prüfen.')}
+  let motors,commands;
+  function apply(next,initial=false){
+    if(['ip','pin','key','zone','abfrageintervall','hueEnabled','alias'].some(k=>next[k]!==config[k])||
+      (next.output?.mode||'hih')!==mode)return false;
+    const names=new Map(runtime.model.entries.map(({node})=>[node.id,node.name]));
+    const before=route;
+    route=routes(next.output);
+    const activate=runtime.prepare(next)();
+    const model=runtime.model;
+    for(const {node,rid} of hue?.model.entries||[]){
+      const alias=next.hueNames?.[node.id];
+      if(alias&&alias.rid===rid)node.name=alias.name;
+    }
+    monitor.ready(model);
+    flows?.rebuild();
+    if(api){
+      const entries=model.entries.filter(e=>route(e.node.id)==='hih');
+      motors=new Map((next.devices||[]).filter(d=>d.module==='motionblinds')
+        .map(d=>[d.id,d.source.voltageType??45]));
+      const fields=new Map(entries.filter(e=>e.hihFields).map(e=>[e.node.id,e.hihFields]));
+      const projection=createProjection(entries,next);
+      commands=projection.commands;
+      for(const entry of model.entries)entry.expert=projection.plans.get(entry.node.id)?.summary;
+      const previous=new Map(api.nodes?.map(n=>[n.id,n]));
+      api.setNodes(entries.map(e=>e.node),motors,fields,projection.plans);
+      if(!initial){
+        for(const {node} of entries)if(previous.get(node.id)!==node||names.get(node.id)!==node.name||before(node.id)!=='hih'||
+          JSON.stringify(config.devices?.find(d=>d.id===node.id)?.expert)!==JSON.stringify(next.devices?.find(d=>d.id===node.id)?.expert)||
+          JSON.stringify(config.hueExperts?.[node.id])!==JSON.stringify(next.hueExperts?.[node.id]))api.send({node});
+      }
+    }
+    if(usesMqtt(mode)){
+      if(mqtt)mqtt.refresh(next.output);
+      else mqtt=startMqtt({settings:next.output,uid:credentials.identity.uid,runtime,monitor});
+    }
+    const needsWatch=[config,next].some(c=>c.devices?.some(d=>d.enabled&&d.module==='homeconnect'));
+    Object.assign(config,next);
+    activate();
+    if(process.connected&&needsWatch)
+      process.send({watch:true});
+    return true;
+  }
   if(api)await checkHomeePorts();
   hue?.persist();
-  for(const {node,rid} of hue?.model.entries||[]){
-    const alias=config.hueNames?.[node.id];
-    if(alias&&alias.rid===rid)node.name=alias.name;
-  }
-  monitor.ready(model);
+  apply(config,true);
   control=runtime.control;
+  reload=apply;
+  detach=ids=>{mqtt?.detach(ids);return true};
   if(api){
-    const motors=new Map((config.devices||[]).filter(d=>d.module==='motionblinds')
-      .map(d=>[d.id,d.source.voltageType??45]));
-    const {plans,commands}=createProjection(model.entries.filter(e=>route(e.node.id)==='hih'),config);
-    for(const entry of model.entries)entry.expert=plans.get(entry.node.id)?.summary;
-    api.setNodes(nodes,motors,hihFields,plans);
+    api.on('traffic',monitor.traffic);
     api.on('inventory-sent',(query,list,sender)=>{
       const ids=list.filter(n=>motors.has(n.id)).map(n=>'#'+n.id);
       const detail=ids.length?ids.slice(0,12).join(', ')+(ids.length>12?' …':''):'keine';
-      monitor.record('system',query+' · '+list.length+' Geräte gesendet · MotionBlinds '+detail,null,null,null,null,sender);
+      monitor.record('homeeOut',query+' · '+list.length+' Geräte gesendet · MotionBlinds '+detail,null,null,null,null,sender);
     });
     api.on('PUT:attributes',(id,node,target,_parsed,sender)=>{
       const backend=commands.get(Number(id));
-      if(backend===undefined)return;
+      const attr=Number(id),n=Number(target);
+      monitor.traffic('homeeIn','PUT attributes',sender,Number(node)||undefined,
+        Number.isSafeInteger(attr)?attr:undefined,Number.isFinite(n)&&target!=null?n:undefined);
+      if(backend===undefined){
+        monitor.record('error','Kein freigegebenes Steuerziel',Number(node)||undefined,Number.isSafeInteger(attr)?attr:undefined,null,null,sender);
+        return;
+      }
       runtime.command(backend,node,target,sender).catch(err=>{
         log('PUT',id,err.message);
         monitor.record('error','Schaltbefehl fehlgeschlagen',undefined,Number(id),null,null,sender);
@@ -96,11 +169,7 @@ async function start(){
     });
     api.start();
   }
-  if(usesMqtt(mode)){
-    mqtt=startMqtt({settings:config.output,uid:credentials.identity.uid,runtime,monitor});
-  }
-  runtime.start();
-  if(process.connected&&config.devices?.some(d=>d.enabled&&d.module==='homeconnect'))process.send({watch:true});
+  hue?.start();
 }
 
 async function run() {

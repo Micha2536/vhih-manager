@@ -1,4 +1,4 @@
-# vHiH Manager · Alpha 7.33
+# vHiH Manager · Alpha 7.70
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
@@ -44,7 +44,7 @@ Der normale Schnellstart erkennt belegte HiH-Ports (TCP 7681 oder UDP 15263) aut
 Wenn du den Manager mit `git clone` installiert hast, öffne den Ordner `vhih-manager` und führe den folgenden Block aus. Er sichert zuerst `data/` und `.env`, lädt die Änderungen und startet den Installer. Bewahre die Sicherung privat auf.
 
 ```bash
-(umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
+(umask 077 && tar --exclude='data/live-log.sqlite*' -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
 git pull --ff-only &&
 bash install.sh
 ```
@@ -59,7 +59,7 @@ Wähle beim Anlegen im Modul den Übertragungsweg **homee in homee** und anschli
 - Aktiviere die gewünschten Attribute und benenne sie. Die Liste enthält die vom Modul bereitgestellten Funktionen. Die Attribut-ID bleibt erhalten. Wähle den homee-Attributtyp aus der Liste oder gib eine eigene Typ-ID ein. Die Einheit ist frei wählbar (% und °C im Klartext). Die Werte und Grenzen werden nicht umgerechnet. Bei gleichem Typ erhalten die Attribute unterschiedliche Instanzen. Für **editable 1** ist ein passendes Steuerziel erforderlich. **editable 0** sperrt Schreibbefehle.
 - **Statusquelle** bestimmt den angezeigten Ist- und Sollwert. **Steuerziel** bestimmt den Empfänger eines homee-Befehls. **Nur lesen** sperrt Befehle für dieses vHiH-Attribut. Alle Attribute desselben Geräts stehen als Statusquelle zur Wahl, auch ausgeblendete. Suche nach Namen oder ID. Nur das Steuerziel muss zu Typ, Einheit und Bereich des ursprünglichen Kanals passen. Bei abweichendem Wertebereich eines steuerbaren Attributs liefert die Quelle ausschließlich Text. Die Zahlenwerte stammen dann vom Steuerziel.
 - Beispiel für einen Shelly mit zwei Relais. Wählst du Kanal 0 als Quelle und Kanal 1 als Ziel, schaltet homee Kanal 1. Die Anzeige folgt weiterhin Kanal 0. Für die direkte Rückmeldung wähle auf beiden Seiten denselben Kanal.
-- Mit **Modulvorgabe** und anschließendem Speichern entfernst du die eigene Zuordnung. Prüfe vor dem Speichern vorhandene Automationen. Der Dienst startet neu. Lokale Bedienung und MQTT verwenden weiterhin die ursprünglichen Modulkanäle.
+- Mit **Modulvorgabe** und anschließendem Speichern entfernst du die eigene Zuordnung. Prüfe vor dem Speichern vorhandene Automationen. Lokale Bedienung und MQTT verwenden weiterhin die ursprünglichen Modulkanäle.
 
 
 ## Parallelbetrieb einrichten
@@ -77,11 +77,11 @@ Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusm
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.33.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.70.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
-(umask 077 && tar -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.33.tar.gz --strip-components=1 &&
+(umask 077 && tar --exclude='data/live-log.sqlite*' -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
+tar -xzf vhih-manager-alpha7.70.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -93,7 +93,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.33.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.70.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -125,7 +125,85 @@ Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbei
 - **MotionBlinds und VELUX ACTIVE** · Position eines Antriebs lesen und ändern. MotionBlinds erkennt Motoren nach Eingabe der Gateway-IP und des Secretcodes.
 - [homee-Tool öffnen ↗](http://homee-tool.de/)
 
-Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Änderungen an Geräten oder Anbindung starten den gemeinsamen Dienst neu. Die Weboberfläche bleibt erreichbar.
+Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Der laufende Manager übernimmt Änderungen an Geräten, Tastern und Zuordnungen direkt. vHiH und MQTT Discovery bleiben verbunden. Ein geänderter Geräteanschluss kann eine neue Verbindung zum betroffenen Gateway erfordern. Bei Z-Wave kann das alle Geräte am selben Controller betreffen.
+
+Beim Wechsel der Betriebsart oder des MQTT-Brokers startet der Dienst neu. Das gilt auch, wenn der laufende Dienst eine Änderung nicht übernehmen kann oder noch geänderte Hue-Grundeinstellungen ausstehen. Wenn homee alte Geräte oder Attribute anzeigt, aktualisiere die Geräteliste in homee.
+
+### Automationen
+
+Öffne **Automationen → ＋ Automation** bei laufendem Dienst. Die Regeln laufen lokal im Manager, auch wenn der Browser geschlossen ist. Als Quelle dienen die Gerätewerte vor der Zuordnung zu HiH oder MQTT. Aktionen nutzen die Steuerkanäle der Module. Reine Sensoren können als Auslöser und Bedingungen dienen.
+
+In **Quelle** und **Steuerziel** kannst du nach Gerätename, Modul oder ID suchen. Wähle einen Treffer per Klick oder mit Pfeiltasten und Enter. Escape behält die bisherige Auswahl.
+
+1. Gib einen Namen ein oder übernimm beim Speichern den vorgeschlagenen Namen „Neue Automation“, „Neue Automation 2“ usw. Neue Regeln sind zunächst pausiert.
+2. **Wenn** · Wähle einen Gerätewert mit Vergleich oder einen Zeitplan mit Wochentagen (Ortszeit Berlin). Ein Auslöser genügt. „Größer als 20“ löst beim Überschreiten der Grenze aus, „ändert sich“ bei jedem Wertwechsel. Beim Start setzt der Manager den Ausgangswert ohne Auslösung.
+3. **Bedingungen** · Optional müssen alle oder mindestens eine Bedingung erfüllt sein. Fehlt bei einer Prüfung ein aktueller Messwert, stoppt der Ablauf an dieser Stelle.
+4. **Dann / Sonst** · Ordne die Aktionen durch Ziehen oder mit den Pfeilen und stelle direkt an jeder Aktion die **Verzögerung** in Sekunden, Minuten oder Stunden ein. Bis zu 24 Stunden je Aktion sind möglich. Bei fehlgeschlagenen Befehlen stoppt der Ablauf. Ein laufender Ablauf startet nicht parallel.
+5. **Test ohne Schalten** prüft die aktuellen Bedingungen und zeigt den gewählten Zweig. Er simuliert die Auslösung. Wähle **Aktiv** und speichere. Unter **Live-Log → Automationen** stehen die Läufe. Fehler stehen unter **Fehler**.
+
+**Übersicht und Geräte** · Unter „Ablauf anzeigen“ kannst du die Schritte einer Automation aufklappen. Laufende Timer und Stopp bleiben direkt sichtbar. In der Geräteliste zeigt die Gerätezeile die Anzahl der verknüpften Automationen. Öffne das Gerät, um die Rollen als Auslöser, Bedingung oder Aktion zu sehen. Ein Klick auf den Namen öffnet den Editor. Auch pausierte Automationen und verschachtelte Zweige werden berücksichtigt.
+
+**Grenzwert mit Mindestdauer** · Wähle bei einem Geräteauslöser „steigt über“ oder „fällt unter“. Gib die Grenze ohne Einheit ein und stelle bei „Für mindestens“ die gewünschte Zeit ein. 0 löst sofort aus. Die Restzeit erscheint während der Prüfung. Die Automation läuft erst, wenn die Prüfung erfolgreich ist.
+
+Beispiel · Die Garraumtemperatur fällt von 51 °C auf 49 °C und bleibt mindestens fünf Sekunden unter 50 °C. Weitere Werte unter 50 °C lassen den Timer weiterlaufen. Bei 50 °C oder mehr, einem fehlenden Messwert oder einem Verbindungsverlust bricht die Prüfung ab. Nach dem Auslösen ist ein neuer Grenzübertritt nötig. Der erste Wert nach dem Start dient als Ausgangswert. Beide Vergleiche sind bei allen Geräteauslösern auswählbar, auch wenn gerade kein Messwert vorliegt. Bei Textattributen wie „23 °C“ erkennt der Manager die Einheit am Messwert. Nur ein Wechsel zwischen zwei gültigen Zahlenwerten derselben Einheit kann auslösen. Reine Statusmeldungen wie „Inaktiv“ lösen keinen Grenzübertritt aus.
+
+**Aktionswerte** · Wähle nach Steuerziel und Attribut die gewünschte Aktion.
+
+- **Fester Wert** sendet den eingestellten Wert wie bisher.
+- **Umschalten** kehrt bei Ein/Aus-Schaltern den zuletzt gemeldeten Zustand um. Impulstasten haben keinen dauerhaften Schaltzustand.
+- **Wert von Gerät übernehmen** liest den Zahlenwert eines frei wählbaren Quellattributs. Der Typ darf abweichen. Beispiel für ein Licht, das dem Bewegungsmelder folgt · Wähle als Auslöser „Bewegung ändert sich“. Wähle unter „Dann“ die Lampe, „Ein/Aus“ und als Wertquelle die Bewegung desselben Melders. Bewegung (1) schaltet ein, keine Bewegung (0) schaltet aus.
+
+Die Automation liest den aktuellen Wert nach Ablauf der Verzögerung direkt vor dem Befehl. Sie rechnet Einheiten nicht um. Bei fehlendem Wert, unerreichbarer Quelle oder unzulässigem Zielwert stoppt der Ablauf mit einer Fehlermeldung. „Test ohne Schalten“ zeigt eine Momentaufnahme. Die Geräteliste kennzeichnet verwendete Quellen als Wertquelle.
+
+**Hue-Aktionen** · Wähle im Dann- oder Sonst-Zweig eine einzelne Hue-Lampe und anschließend „Identifikationsmodus → Lampe blinken lassen“. Die Aktion erscheint, wenn die Bridge für diese Lampe `alert.action_values` mit `breathe` meldet. Der Manager bietet auch von der Bridge gemeldete Steuerfunktionen an, die im gespeicherten homee-Gerät fehlen. Solche zusätzlichen Kanäle stehen ausschließlich als Aktionen zur Verfügung.
+
+**Startzeitpunkt je Aktion**
+
+Neue Aktionen starten gleichzeitig beim Eintritt in ihren Dann- oder Sonst-Zweig. Ihre Verzögerungen laufen unabhängig voneinander. Unter **Startzeitpunkt → Nach Abschluss von …** wählst du einen früheren Schritt desselben Zweigs. Die Verzögerung beginnt dann erst nach erfolgreicher Bestätigung dieses Befehls. Bei einer Bedingung wartet der Manager auf den gesamten gewählten Unterzweig. Bei „Automation abspielen“ genügt der erfolgreiche Start des eigenständigen Ablaufs.
+
+Beispiel mit drei Aktionen im selben Zweig
+
+1. Flurlicht sofort einschalten.
+2. Küchenlicht ab Zweigstart nach 30 Sekunden einschalten.
+3. Flurlicht fünf Sekunden nach Abschluss von Schritt 1 ausschalten. Schritt 2 läuft unabhängig weiter.
+
+Vorhandene Abläufe behalten beim Update ihre Reihenfolge. Ändere den Startzeitpunkt für unabhängige Schritte auf **Gleichzeitig ab Zweigstart**. Stopp oder ein fehlgeschlagener Befehl bricht alle offenen Timer dieses Durchgangs ab. Bereits gesendete Befehle bleiben wirksam.
+
+**Automationen verknüpfen**
+
+- Mit **Wenn → ＋ Abspielbutton** erstellst du einen Ablauf ohne Gerät oder Zeitplan. **▶ Abspielen** startet jeden aktiven Ablauf direkt aus der Übersicht. Die Bedingungen gelten auch beim Abspielen.
+- Unter **Wenn → ＋ Automation** reagiert „Wird gestartet“ auf jeden Start. „Wird abgespielt“ erfasst den Abspielbutton und die Aktion „Abspielen“. „Wird automatisch ausgelöst“ erfasst Geräte, Zeitpläne und Startmeldungen anderer Abläufe.
+- Unter **Bedingungen → ＋ Automation** prüfst du, ob der andere Ablauf gerade läuft (auch im Countdown), gerade nicht läuft, aktiviert oder deaktiviert ist.
+- Unter **Dann** und **Sonst** kannst du mit **＋ Automation** einen anderen Ablauf abspielen, stoppen, aktivieren oder deaktivieren. Die Verzögerung gilt je Aktion. Gestartete Abläufe laufen eigenständig weiter. Deaktivieren beendet auch den laufenden Durchgang und bleibt nach einem Neustart erhalten.
+- Der Manager prüft beim Speichern und Aktivieren auf Startschleifen. Beim Löschen nennt die Bestätigung alle direkt verknüpften Automationen. Nach Bestätigung stoppt und deaktiviert der Manager diese Abläufe. Die fehlenden Verknüpfungen bleiben unter dem bisherigen Namen markiert. Ersetze oder entferne sie im Editor und aktiviere den Ablauf anschließend wieder. Eine neue Automation mit demselben Namen wird nicht automatisch verknüpft.
+
+**Countdown und Stopp** · Die Übersicht und der Editor zeigen die laufenden Aktionen mit jeweils eigener Restzeit. **Stopp** beendet nur den laufenden Durchgang samt aller noch ausstehenden Aktionen. Die Regel bleibt aktiv. **Pausieren** verhindert zusätzlich weitere Auslösungen. Bestehende Wartezeiten direkt vor Gerätebefehlen werden bis zu 24 Stunden übernommen. Wartezeiten vor einer Bedingung bleiben als eigener Schritt erhalten.
+
+**Verschachtelte Bedingungen** · In „Wahr · Dann“ und „Falsch · Sonst“ fügt **＋ Wenn / Sonst** eine weitere Entscheidung mit zwei eigenen Zweigen ein. Bis zu sechs weitere Ebenen sind möglich. „Eine Ebene zurück“ führt zum übergeordneten Ablauf. Gespeichert wird immer die gesamte Automation.
+
+Jede Prüfung verwendet die zum Zeitpunkt dieses Schritts verfügbaren Werte, auch nach Wartezeiten. Abhängige Schritte warten auf den Abschluss des gewählten Zweigs. Eine Seite darf leer bleiben. Der Test zeigt eine Momentaufnahme ohne Wartezeiten oder simulierte Wertänderungen.
+
+Beispiel mit zwei Testlichtern · Wenn „Küche“ auf „Ein“ wechselt, schalte „Flur“ ein, warte zehn Sekunden und schalte „Flur“ aus. Alternativ kann ein Bosch-Fensterkontakt eine Hue-Lampe schalten.
+
+Regeln liegen in `data/automations.json`. Speichern, Pausieren und Löschen erfordern keinen Neustart. Pausieren, Bearbeiten, Löschen oder ein Dienstneustart beenden ausstehende Wartezeiten. Bereits gesendete Befehle bleiben wirksam. Bei einem fehlenden Gerät zeigt die Übersicht „Prüfen“. Rückkopplungen über dieselben Attribute werden beim Aktivieren abgewiesen. Pro Regel sind höchstens zehn Starts in 30 Sekunden erlaubt.
+
+### Live-Log und Diagnose
+
+Der Manager speichert die letzten **24 Stunden** ab dem Update lokal in `data/live-log.sqlite`. Der Verlauf bleibt bei einem Neustart erhalten. Der Manager blendet ältere Einträge sofort aus und bereinigt die Datenbank jede Minute. Der Speicherbedarf hängt vom Nachrichtenaufkommen ab. Die Sicherungsbefehle oben lassen die laufende Logdatenbank aus.
+
+Das Live-Log zeigt Befehle und Rückmeldungen zwischen homee und Manager, Manager und Modul sowie Modul und Anbindung. Als Anbindung gilt die Geräte- oder Gateway-Schnittstelle. MQTT Discovery, Panel und Webhooks haben eigene Richtungsfilter. Ein verarbeiteter Auftrag bedeutet noch keine bestätigte Zustandsänderung am Gerät. Das Log erfasst Vorgänge auf Anwendungsebene. Es speichert keine vollständigen Netzwerkpakete, Login-Daten oder Ansagetexte. Gerätenamen, Messwerte, IP-Adressen und Client-Kennungen können enthalten sein.
+
+Die Suche und der Richtungsfilter gelten für den gesamten Zeitraum. **Ältere** blättert jeweils 200 Einträge weiter und pausiert die Live-Ansicht. **Zur Live-Ansicht** springt zurück zu den neuesten Meldungen. Die Aufzeichnung läuft auch beim Blättern weiter.
+
+Öffne **Live-Log → Diagnose**, um aktuelle Hinweise einzusehen, den homee-Port zu testen oder Hue-Zuordnungen zu sichern. Die Zahl am Reiter zählt aktuelle Hinweise. Auch bei pausiertem Protokoll aktualisiert sich die Diagnose.
+
+### Geräte löschen
+
+Unter **Module** das gewünschte Modul öffnen und beim Gerät **Löschen** wählen. Das geht auch bei pausierten Geräten. Alternativ unter **Geräte** den Eintrag aufklappen oder **Bearbeiten → Gerät löschen** wählen. Vor der Bestätigung Namen und ID prüfen.
+
+Der Manager entfernt den Eintrag mit allen Kanälen, Experteneinstellungen und Zuordnungen. Die ID bleibt reserviert. Die Hardware bleibt am jeweiligen Gateway angelernt. Automatisch eingelesene Hue-Geräte werden auf der Hue Bridge verwaltet. Bei einem MQTT-Gerät muss der Broker die Abmeldung annehmen. Prüfe danach betroffene Geräte und Homeegramme in homee.
+
+Beim Löschen eines Audiogeräts entfallen seine Taster und Webhooks, die Audiothek bleibt erhalten. Entferne einen Sonos-Raum zuerst aus allen Ansagen, die ihn verwenden. Beim Löschen eines Roboters entfallen auch seine im Manager gespeicherten Reinigungsprogramme.
 
 ### Roborock
 
@@ -140,6 +218,8 @@ HiH verwendet das Impulsrelais-Profil 43 und das Symbol `nodeicon_remote`. Start
 
 **Roborock-Status ab Alpha 7.33**
 
+Ab Alpha 7.34 kann ein Programm auch bei „Ladestation getrennt“ starten, sofern der Roboter keinen Fehler und keinen offenen Reinigungsauftrag meldet. Bei abgelehnten Programmen zeigt das Live-Log den Grund an, soweit bekannt.
+
 Die Gerätezuordnung folgt wieder der Reihenfolge von Alpha 7.30. Standardmäßig aktualisieren Statusmeldungen nur den Statuskanal. Zum Testen im Expertenmodus bei „Start / Fortsetzen“ die Statusquelle „Status“ wählen, Typ 304, Einheit `text`, Bearbeitbar 1 und Steuerziel „Start / Fortsetzen“ verwenden. Der Taster übernimmt dann den gemeldeten Ist- und Sollwert (0 oder 1) und den Text. Der Wert kann während der Reinigung auf 1 bleiben. Für das normale Rückspringen wieder den Taster selbst als Quelle wählen. Der separate Status verwendet Typ 2 und die Einheit `text`. In `data` steht der gemeldete Zustand, etwa „Lädt“, „Raumreinigung“ oder „Pausiert“. Bei einer aktiven Reinigung sind `current_value` und `target_value` 1, sonst 0. Bei Profil 43 kann die Geräteübersicht der homee-App weiterhin Striche zeigen. Bei falschen Tastenbeschriftungen zunächst über den Manager bedienen und die Zuordnung in homee überprüfen.
 
 **Reinigung auswählen (V1, Beta ab Alpha 7.27)**
@@ -150,9 +230,9 @@ Wähle den gewünschten Modus oder behalte die Geräteeinstellung bei. Die angeb
 
 **Reinigungsprogramme ab Alpha 7.29**
 
-Wähle Bereich und Modus am Roboter, öffne **Als Reinigungsprogramm speichern** und vergib einen Namen. Beim Speichern startet der Bridge-Dienst neu. Es wird keine Reinigung ausgelöst. Jedes Programm erscheint als eigener Impulstaster am Roboter und übernimmt dessen Anbindung und MQTT-Schreibfreigabe. Unter **Ersetzen** kannst du ein Programm mit derselben Attribut-ID neu belegen. Weitere Programmstarts sind während eines Befehls und vier Sekunden danach gesperrt.
+Wähle Bereich und Modus am Roboter, öffne **Als Reinigungsprogramm speichern** und vergib einen Namen. Es wird keine Reinigung ausgelöst. Jedes Programm erscheint als eigener Impulstaster am Roboter und übernimmt dessen Anbindung und MQTT-Schreibfreigabe. Unter **Geräte → Roborock → Reinigungsprogramme** zeigt jede Karte den Bereich, den Modus und den letzten protokollierten Startversuch. „Startbefehl angenommen“ bestätigt die Befehlsannahme. Den aktuellen Reinigungszustand meldet der Roboter separat. **Anzeigen** lädt die Karte mit Zonen oder nummerierten Räumen, soweit Positionsdaten verfügbar sind. **Bearbeiten** lädt die Auswahl und behält die Attribut-ID. **Duplizieren** erstellt beim Speichern einen neuen Taster. **Löschen** entfernt das Programm nach Bestätigung und reserviert seine bisherige ID. Prüfe betroffene Homeegramme. Weitere Programmstarts sind während eines Befehls und vier Sekunden danach gesperrt.
 
-Beim Update von 7.28 übernimmt der Manager die bisherigen Programme und reserviert ihre alten Geräte-IDs. War ein Programm pausiert, kannst du es durch Ersetzen wieder aktivieren. Wenn der Roboter bisher nur lokal eingebunden war, wähle für ihn unter **Bearbeiten** den gewünschten Übertragungsweg. Prüfe Homeegramme, die bisher ein separates Gerät oder den alten Ein/Aus-Schalter verwendet haben. Zum Pausieren gibt es jetzt einen eigenen Taster. Ein bereits in homee gespeichertes Gerät wird durch das Update nicht automatisch aus homee gelöscht.
+Beim Update von 7.28 übernimmt der Manager die bisherigen Programme und reserviert ihre alten Geräte-IDs. War ein Programm pausiert, kannst du es durch Bearbeiten und Speichern wieder aktivieren. Wenn der Roboter bisher nur lokal eingebunden war, wähle für ihn unter **Bearbeiten** den gewünschten Übertragungsweg. Prüfe Homeegramme, die bisher ein separates Gerät oder den alten Ein/Aus-Schalter verwendet haben. Zum Pausieren gibt es jetzt einen eigenen Taster. Ein bereits in homee gespeichertes Gerät wird durch das Update nicht automatisch aus homee gelöscht.
 
 Gespeichert werden Etage, Modus und gegebenenfalls Raumkennungen und Namen oder Zonenkoordinaten. Nach einer neuen Kartierung Zonen vor dem nächsten automatischen Start neu auswählen, da sich die Koordinaten auch bei gleicher Etagenkennung ändern können.
 
@@ -210,6 +290,59 @@ Die erste Version unterstützt binäre Schalter, Dimmer, Tür- und Fensterkontak
 
 Bei Verbindungsverlust versucht der Manager nach fünf Sekunden erneut, das Gateway zu erreichen. Er prüft Home-ID, Node-ID, verfügbare Modellkennungen und die gespeicherten Funktionen. Nach dem Ersetzen eines Geräts im Funknetz die Zuordnung prüfen, da ein baugleiches Ersatzgerät dieselben Modellkennungen haben kann. Eine neue IP lässt sich unter **Bearbeiten** pro Gerät speichern. Die Integration wurde mit einem simulierten Server getestet.
 
+### Sprachausgabe & Audio · Beta ab Alpha 7.36
+
+Auf 64-Bit-Systemen installiert das Docker-Image Piper und den lokalen Sonos-Client. Der erste Build benötigt zusätzlichen Speicher und einen Internetzugang. Auf 32-Bit-Systemen steht die Wiedergabe nicht zur Verfügung.
+
+1. Unter **Module → Sonos** mindestens einen Raum einrichten und aktivieren. Für AudioClips braucht der Player TCP 1443 und AudioClip-Unterstützung. Alternativ steht Sonos S1 über TCP 1400 zur Verfügung. Der Lautsprecher ruft den Clip über den Panel-Port des Managers ab (standardmäßig TCP 8100). Keine Portweiterleitung ins Internet einrichten.
+2. Unter **Module → Sprachausgabe & Audio → ＋** ein Gerät benennen, etwa „Durchsagen EG“. Standardlautstärke wählen und optional die Ruhezeit eintragen. Beide Zeiten leer lassen, um die Ruhezeit auszuschalten. Es gilt die Zeitzone Europe/Berlin.
+3. **Stimmen & Audiothek** öffnen. Eine deutsche Piper-Stimme herunterladen oder eine eigene kurze MP3- oder WAV-Datei hochladen (maximal 10 MB je Datei, 100 Dateien und insgesamt 200 MB). Für die Stimme ist einmalig Internet erforderlich. Die Spracherzeugung erfolgt anschließend lokal.
+4. Taster benennen, Text mit bis zu 400 Zeichen eingeben oder Datei auswählen und einen oder mehrere Sonos-Räume markieren. **Test abspielen** sendet nach Bestätigung eine echte Durchsage mit der gewählten Lautstärke, auch während einer Ruhezeit. Räume werden einzeln angesprochen. Eine zeitgleiche Wiedergabe ist nicht garantiert.
+5. Mit **Durchsage hinzufügen** oder **Duplizieren** weitere Taster anlegen. Übertragungsweg auswählen, bei MQTT die Schreibfreigabe einschalten und speichern. Entfernte Taster erhalten bei erneuter Anlage eine neue ID. Verknüpfte Automationen prüfen.
+
+Unter **Geräte** stehen ein Schalter, Lautstärke, letzte angenommene Durchsage und die einzelnen Auslöser bereit. HiH nutzt Profil 43 mit Impulsen vom Typ 304, MQTT zurückspringende Schalter. Darstellung und Bedienung hängen von der jeweiligen homee-App ab. Nach einem Dienstneustart ist die Ausgabe wieder aktiv und verwendet die gespeicherte Standardlautstärke. Die letzte Durchsage wird zurückgesetzt. Eine positive Rückmeldung bedeutet, dass die Lautsprecher den Auftrag angenommen haben. Bei Fehlern einzelner Räume können andere Räume die Ansage bereits wiedergegeben haben.
+
+Texte stehen in der Gerätekonfiguration. Sprachmodelle, Audiothek und bis zu 32 zwischengespeicherte Sprachdateien liegen unter `data/audio/`. Backups privat aufbewahren. Der Manager gibt einzelne Clips zwei Minuten lang über eine zufällige HTTP-Adresse für die jeweilige Lautsprecher-IP frei. Nur in einem vertrauenswürdigen Heimnetz einsetzen.
+
+#### Lautstärke je Ansage
+
+Unter **Lautstärke dieser Ansage** legt der Regler pro Taster einen eigenen Wert von 1 bis 100 % fest. Das gilt für Sprache und Audiodateien auf allen ausgewählten Lautsprechern. **Standard verwenden** entfernt den eigenen Wert. Bestehende Taster behalten zunächst die gemeinsame Lautstärke. Beim Duplizieren wird die Einstellung kopiert und kann unabhängig geändert werden.
+
+**Test abspielen** nutzt den angezeigten Wert. Nach dem Speichern gilt die Einstellung auch für Webhooks, HiH, MQTT und das Panel. Der gemeinsame Regler steuert Taster ohne eigenen Wert. Die Stummschaltung und 0 % am gemeinsamen Regler sperren weiterhin alle regulären Ansagen. Die Browser-Vorschau verwendet die Lautstärke des Browsers.
+
+#### Sonos S1 · Beta
+
+Beim Taster **Sonos S1 · normale Wiedergabe** aktivieren. Vor dem Test eine niedrige Standardlautstärke im Manager wählen. Der Manager wandelt lokal erzeugte Sprache mit LAME in MP3 um. Die Browser-Vorschau bleibt WAV. Die Option gilt für alle Ziele dieses Tasters und bleibt auch für MQTT, HiH und Webhooks gespeichert. Der Manager setzt vor dem Start die Ansagelautstärke und prüft den Dateiabruf sowie den Zustand PLAYING. Danach versucht er, die vorherige Lautstärke wiederherzustellen. Ein manueller Quellen- oder Lautstärkewechsel, eine Unterbrechung der Verbindung oder ein Neustart können die Wiederherstellung verhindern. Stummschaltung und Ruhezeiten gelten für reguläre Durchsagen weiter.
+
+Bei laufendem TuneIn pro Taster **Radio kurz unterbrechen und danach fortsetzen** aktivieren und speichern. Der Manager merkt sich Senderadresse, Metadaten und Lautstärke. Nach der MP3 oder Sprachansage startet er den Sender wieder live. Bei einem manuellen Quellenwechsel bleibt die neue Quelle aktiv. Eine während der Ansage geänderte Lautstärke hat Vorrang.
+
+**Verbindung prüfen** prüft ohne Wiedergabe, ob der Raum einzeln und hörbar eingestellt ist und die Quelle die Ansage zulässt. Ohne die Option muss die Wiedergabe gestoppt sein. Pausierte Quellen, Musik-Warteschlangen und nicht erkannte Streams bleiben geschützt. Der Manager wechselt für die Ansage die Quelle. Bei kurzen Dateien versucht er innerhalb von zwei Minuten die vorherige Quelle nach Ende wieder einzustellen. Bei einem Neustart, Verbindungsabbruch oder längeren Dateien kann die Ansage als Quelle stehen bleiben.
+
+#### Sprachausgabe prüfen · Alpha 7.56
+
+**Test abspielen**, MQTT und Webhooks senden den AudioClip direkt an die geprüfte Player-ID. Sie brauchen keine Gruppenliste. Wenn Sonos die Durchsage wegen fehlender Parameter ablehnt und die Haushalts-ID verlangt oder kein Feld nennt, sendet der Manager den Befehl einmal mit verfügbarer Haushalts-ID erneut. Bei einem Timeout erfolgt keine Wiederholung. Die Player-Info-Abfrage verwendet dieselbe Anwendungskennung wie die WebSocket-Verbindung. Die lautlose Prüfung wertet die Fähigkeiten des lokalen Players aus. Fehlt dort die Bestätigung für AudioClips, fragt der Manager die Gruppen mit der Haushalts-ID der lokalen Player-API ab. Als Ersatz dienen die Geräteabfrage über DeviceProperties und bei fehlender Kennung die WebSocket-Abfrage.
+
+Mit **Verbindung prüfen** fragt der Manager die ausgewählten Sonos-Räume lautlos ab. Er prüft die Gerätekennung, die WebSocket-Verbindung und die gemeldete AudioClip-Unterstützung. Erst **Test abspielen** prüft auch den Abruf der Audiodatei.
+
+Mit **Im Browser anhören** lässt sich die aktuell ausgewählte Stimme ohne Sonos prüfen. Kerstin und Thorsten werden als WAV mit 44,1 kHz, 16 Bit und einem Kanal erzeugt. Ältere Sprachdateien im Cache werden beim nächsten Abruf neu erzeugt. Eigene Audiodateien bleiben unverändert. Bei einem defekten Modell unter **Stimmen & Audiothek → Neu laden** die betroffene Stimme erneut herunterladen.
+
+Mit **Test abspielen** prüft der Manager bis zu acht Sekunden nach der Bestätigung, ob der Lautsprecher Audiodaten vom Manager abgerufen hat. Der Abruf bestätigt keine hörbare Wiedergabe. Bleibt die Box stumm, denselben Text und Raum mit der anderen Stimme testen. Fehlt der Abruf, die angezeigte Manager-Adresse und den Panel-Port im Sonos-Netz prüfen. Bei einem Verbindungsfehler vor der Anforderung des Clips den Sonos-Port 1443 prüfen.
+
+#### Lokaler TTS-Webhook für Homeegramme · Alpha 7.37
+
+1. **Module → Sprachausgabe & Audio → Bearbeiten** öffnen. Bei einem Taster mit **Text vorlesen** einen Starttext, eine installierte Stimme und mindestens einen Raum wählen. **Lokalen Webhook für homee aktivieren** einschalten.
+2. Einen Pfad wie `kueche` angeben. **Speichern und vorlesen** aktualisiert den Text und löst den Taster aus. **Nur speichern** aktualisiert den Text für den nächsten Tastendruck über HiH, MQTT oder das Panel.
+3. Speichern und das Gerät erneut bearbeiten. **URL kopieren** übernimmt die vollständige Adresse samt individuellem Schlüssel. Öffne das Panel dafür über die vom homee erreichbare LAN-Adresse des Managers.
+4. Im Homeegramm die Aktion **Webhook** auswählen und die kopierte URL einsetzen. Methode `POST`, Content-Type `text/plain` und als Body zum Beispiel `Die Waschmaschine ist fertig.` eintragen. Im Klartext-Body sind keine Anführungszeichen nötig.
+
+Bei einem direkten HTTP-Aufruf über einen Hostnamen mit `.local` nutzt die Kopierfunktion nach dem Laden der Empfangsanzeige die lokale IPv4-Adresse der Verbindung, sofern verfügbar. Die letzte Antwort je Taster wird im geöffneten Editor alle drei Sekunden aktualisiert. Der Status enthält weder Text noch Schlüssel und wird beim Neustart gelöscht. Nicht zugeordnete Anfragen können andere Taster betreffen. Nach einem externen Textwechsel das Panel neu laden, bevor du den Taster bearbeitest.
+
+Alternativ akzeptiert der Manager `application/json` mit `{"text":"Die Tür ist offen."}` oder `application/x-www-form-urlencoded` mit `text=Hallo`. Bei GET die kopierte Adresse um `?text=Die%20T%C3%BCr%20ist%20offen.` ergänzen. POST hält den Ansagetext aus der URL. Maximal 400 Zeichen und ein Aufruf pro Sekunde je Taster. Der Webhook ändert ausschließlich den Text dieser Ansage.
+
+Der Text bleibt nach einem Neustart erhalten. Ruhezeit, Stummschaltung und die aktuelle Lautstärke gelten beim Abspielen. Bei gesperrter Wiedergabe kann der Text bereits gespeichert sein. `saved` bestätigt das Speichern, `accepted` die Annahme der Wiedergabe. Die Antwort enthält keinen Ansagetext. Bei pausiertem Gerät ist die URL deaktiviert.
+
+Wer die URL im Heimnetz kennt, kann den Text ersetzen und je nach Modus abspielen. Die URL privat halten und keine Portfreigabe einrichten. Bei Bedarf **Schlüssel erneuern**, speichern und die neue Adresse im Homeegramm eintragen. Deaktivieren oder Ändern des Pfads macht den bisherigen Link beim Speichern ungültig. Kopierte Taster starten ohne Webhook.
+
 ### Sonos
 
 1. Wähle **Module → Sonos → ＋ Räume anlegen** und klicke auf **Räume suchen**. Die Suche läuft lokal über SSDP (UDP 1900). Falls Multicast im Netzwerk nicht ankommt, trage die IPv4-Adresse eines erreichbaren Lautsprechers ein und wiederhole die Suche. Der Manager muss die Lautsprecher über TCP 1400 erreichen.
@@ -218,7 +351,13 @@ Bei Verbindungsverlust versucht der Manager nach fünf Sekunden erneut, das Gate
 
 ![Sonos-Gerätesuche mit Beispieldaten](docs/sonos.png)
 
-Der Manager fragt den Status alle fünf Sekunden und nach Befehlen ab. Titel und Interpret bleiben im Panel. Die Sonos-App verwaltet die Gruppen. Verdeckte Gruppenmitglieder wie gekoppelte Satelliten erscheinen nicht als eigene Räume. Falls sich eine IP ändert, kannst du sie unter **Bearbeiten** anpassen. Der Manager prüft die Lautsprecherkennung vor dem Steuern.
+**Statusüberwachung ab Alpha 7.55** · Unter **Geräte → Sonos → Raum aufklappen** steht der aktuelle Empfangsmodus. Bereits eingerichtete Räume und ihre IDs bleiben erhalten.
+
+- **UPnP-Ereignisse aktiv** · Der Manager abonniert Lautstärke und Stummschaltung des Raums, Gruppenänderungen und Wiedergabe beim Gruppenkoordinator. Treffen mehrere Ereignisse kurz hintereinander ein, bündelt er sie für 180 Millisekunden und liest den aktuellen Zustand aus. Zusätzlich erfolgt alle 60 Sekunden ein Abgleich. Nach einem eigenen Steuerbefehl prüft er das Ergebnis direkt.
+- **Statusabfrage alle 5 Sekunden** · Bis alle drei Abos Meldungen liefern oder wenn ein Abo ausfällt, fragt der Manager den Status häufiger ab. Er verlängert die Abos automatisch und meldet sie bei Fehlern erneut an. Änderungen am Gruppenkoordinator erkennt er beim Abgleich.
+- **Netzwerk** · Lautsprecher und Gruppenkoordinator müssen den Manager im Heimnetz auf seinem Panel-Port erreichen können (standardmäßig TCP 8100). UPnP-Meldungen gehen direkt an die lokale IP des Managers. Eine Portfreigabe im Router ist dafür nicht nötig. Bei dauerhaftem Rückfall auf fünf Sekunden im Live-Log nach „Sonos“ suchen und die Erreichbarkeit zwischen den Geräten prüfen.
+
+Titel und Interpret bleiben im Panel. Die Sonos-App verwaltet die Gruppen. Verdeckte Gruppenmitglieder wie gekoppelte Satelliten erscheinen nicht als eigene Räume. Falls sich eine IP ändert, kannst du sie unter **Bearbeiten** anpassen. Der Manager prüft die Lautsprecherkennung vor dem Steuern.
 
 - **HiH** verwendet Profil 15 mit dem Lautsprecher-Symbol (`nodeicon_speaker`). Ein und Aus entsprechen Start und Pause. Die Dimmstufe ist die Lautstärke in Prozent. Ein Lautstärkebefehl allein startet keine Wiedergabe. Der zweite Dimmer „Sender“ ist schreibgeschützt (Typ 2, Instanz 1). Er überträgt den Sendernamen in `data` mit `unit: "text"`. Ohne Sendernamen erscheint „–“. Die Textanzeige in homee ist experimentell.
 - **MQTT Discovery** meldet Wiedergabe und Stummschaltung als Schalter und Lautstärke als Zahlenwert (0–100). Schalten erfordert die separate Schreibfreigabe. Die Darstellung der Zahlenkomponente hängt vom Empfänger ab.
@@ -236,7 +375,9 @@ Mit simulierten Sonos-Antworten getestet. Der lokale Ablauf orientiert sich an [
 
 Die Suche listet alle von der lokalen Schnittstelle zurückgegebenen Geräte. Die Raumregelung fasst zugehörige Thermostate zusammen. Jedes Ventil erhält eine eigene Instanz. Die Zuordnung wird beim Import gespeichert. Später hinzugefügte Ventile sind separat auswählbar. Bei geänderter Raumzuordnung werden Befehle gesperrt.
 
-- **Panel und HiH** unterstützen die Solltemperatur der Raumregelung von 5 bis 30 °C in Schritten von 0,5 °C sowie Ein/Aus für unterstützte Schalter. Der Manager fragt alle 30 Sekunden und nach Befehlen erneut ab.
+- **Batteriestatus** · Für jedes Gerät mit Bosch-Dienst `BatteryLevel` ergänzt der Manager beim Abgleich ein eigenes Textfeld, auch für einzelne Thermostate im selben Raum. „In Ordnung“ bedeutet, dass Bosch keine Batteriewarnung meldet. Weitere Anzeigen sind „Schwach“, „Kritisch“ und „Unbekannt“. Einen Prozentwert leitet der Manager daraus nicht ab. MQTT Discovery überträgt den Text als Sensor. HiH verwendet Typ 45, Einheit `text`, nur lesbar. Bei manueller Auswahl oder einem eigenen Expertenprofil den Batteriestatus zusätzlich auswählen.
+- **Alle aktiven Bosch-Geräte** teilen sich pro Controller eine lokale Ereignisverbindung. Empfangene Änderungen der eingerichteten Werte werden direkt weitergegeben, auch bei zusammengefassten Raumthermostaten und Ventilen. Ein vollständiger Abgleich erfolgt alle fünf Minuten. Bei Ausfall des Abos werden die Dienste alle vier Sekunden abgefragt und nach rund 30 Sekunden wird die Anmeldung erneut versucht. Den Empfangsmodus siehst du beim aufgeklappten Gerät.
+- **Panel und HiH** unterstützen die Solltemperatur der Raumregelung von 5 bis 30 °C in Schritten von 0,5 °C sowie Ein/Aus für unterstützte Schalter. Nach einem Befehl prüft der Manager den betroffenen Wert zusätzlich.
 - **MQTT Discovery** meldet Messwerte und Zustände. Nur Ein/Aus lässt sich für MQTT-Befehle freigeben. Die Anzeige hängt von den unterstützten Komponenten des Empfängers ab.
 - **Weitere Geräte** melden einfache Zustände, soweit verfügbar. Ohne auswertbare Dienste erscheint nur der Gerätestatus. Komplexe Daten, Ereignisfolgen und weitere Steuerbefehle sind noch nicht umgesetzt. Die Tests verwenden einen simulierten Controller.
 
@@ -330,7 +471,7 @@ Der Eintrag `mqtt:IP:Port` gilt für den Eingangsbroker. Verwende einen eigenen 
 1. Unter **Module → MotionBlinds → Gateway anlegen** die IPv4-Adresse des Gateways und seinen festen Secretcode eintragen oder den Node-RED-Zugang wählen. Im vorhandenen HTTP-Panel den Code nur im vertrauenswürdigen Heimnetz eingeben.
 2. **Geräte abfragen** lädt die Motoren des Gateways. Der Manager versucht, die Position von bis zu sechs Motoren zu lesen. Für die Übernahme muss mindestens einer antworten. Die Abfrage bewegt keinen Motor.
 3. Ein oder mehrere Rollos auswählen und jeweils einen eindeutigen Namen vergeben. Die MAC kommt direkt vom Gateway. Schon vorhandene Geräte sind gekennzeichnet. Die Auswahl ist zehn Minuten gültig.
-4. Übertragungsweg wählen und **Geräte übernehmen** anklicken. Die ausgewählten Motoren erhalten jeweils eine eigene Geräte-ID. Der Dienst startet einmal neu. Die Anbindung kann danach pro Gerät geändert werden.
+4. Übertragungsweg wählen und **Geräte übernehmen** anklicken. Die ausgewählten Motoren erhalten jeweils eine eigene Geräte-ID. Die Anbindung kann danach pro Gerät geändert werden.
 
 **Node-RED · Access Token** · Wähle diesen Zugang für einen fertigen 32-stelligen Hex-Wert aus dem Feld `access_token` des Inject-Knotens. Der Manager sendet ihn direkt an die Gateway-IP, beim Lesen als `AccessToken`, beim Fahren als `accessToken`. Er verwendet UDP 33465 und eine 13-stellige Millisekunden-ID. Falls der Token ungültig wird, muss er erneuert werden. Bei gespeichertem Zugang das Feld leer lassen.
 
@@ -388,7 +529,7 @@ Bei beiden Antrieben steht 0 % für offen und 100 % für geschlossen. Unter **Ge
 
 1. **Module → Shelly anlegen → Shellys suchen** öffnet die Suche im lokalen Netz. Wähle einen Treffer aus. Falls Multicast im Netzwerk oder Container nicht ankommt, trage die private IPv4-Adresse ein und klicke auf **IP prüfen**. Auch eine manuelle Anlage ohne Prüfung ist möglich.
 2. Gib dem Gerät einen eindeutigen Namen. Die Prüfung übernimmt alle Schaltkanäle gemeinsam. Bei manueller Anlage trägst du sie mit Kommas getrennt ein, etwa `0, 1`. Die Zählung beginnt bei 0. Die Prüfung liest den Schaltzustand und die verfügbaren Messwerte. Bezug und Einspeisung werden aus dem Vorzeichen der Leistung berechnet. Verbrauch und Erzeugung sind separate Energiezähler. Wähle nur die Messwerte aus, die du brauchst.
-3. Im Parallelbetrieb stehen **Nur lokal**, **homee in homee** und **MQTT Discovery** zur Wahl. Aktiviere bei MQTT auf Wunsch die Steuerung. Andere Betriebsarten begrenzen die Auswahl entsprechend. **Anlegen und Dienst starten** speichert das Gerät.
+3. Im Parallelbetrieb stehen **Nur lokal**, **homee in homee** und **MQTT Discovery** zur Wahl. Aktiviere bei MQTT auf Wunsch die Steuerung. Andere Betriebsarten begrenzen die Auswahl entsprechend. **Gerät anlegen** speichert das Gerät.
 4. Unter **Module** siehst du die Erreichbarkeit. **Bearbeiten** erhält die Manager-ID, auch wenn du die IP änderst. Der ursprüngliche Kanal bleibt für die bestehende Zuordnung erforderlich. Damit wirken vorhandene Befehle künftig auf den neuen Anschluss. Die IDs verbleibender Messwerte bleiben gleich. Reserviere die IP des Shellys im Router, damit sie beim nächsten Start demselben Gerät gehört.
 
 Unter **Geräte** den Shelly aufklappen, um jeden Ausgang einzeln zu schalten. HiH erhält einen gemeinsamen Node. Bei einem neuen Gerät mit den Kanälen 0 und 1 haben beide Schalter den Attributtyp 1 mit den Instanzen 0 und 1. Gleichartige Messwerte erhalten ebenfalls eigene Instanzen. MQTT Discovery verwendet eine gemeinsame Gerätekennung und je Ausgang ein eigenes Befehlsthema. Welche Komponenten homee darstellt, hängt vom Core ab.
@@ -418,7 +559,7 @@ Bei der Erstinstallation `bash install.sh` ohne `--mqtt` verwenden. Der Installe
 
 Nur in einem zugriffsbeschränkten Heimnetz verwenden. Das Panel verwendet HTTP Basic über HTTP. Die MQTT-Discovery-Ausgabe ist in dieser Alpha für einen lokalen Broker ohne TLS und ohne Benutzeranmeldung ausgelegt. Wer auf die freigegebenen Themen schreiben darf, kann Geräte steuern. Keine Portweiterleitung ins Internet einrichten.
 
-- Eigener Compose-Projektname `vhih-manager`, eigenes `./data` und eigene `.env`. Die Sicherung unter Diagnose enthält nur die Hue-Zuordnungen.
+- Eigener Compose-Projektname `vhih-manager`, eigenes `./data` und eigene `.env`. Die Sicherung unter **Live-Log → Diagnose** enthält nur die Hue-Zuordnungen.
 - Für eine vollständige Sicherung den Manager anhalten und `data/` sowie `.env` privat sichern. Keine zwei Instanzen mit derselben UID oder MAC betreiben.
 - Für Tests mit den Daten der Standalone-Hue-Bridge nur eine vollständige private Kopie des gestoppten Dienstes verwenden. Die bisherige Kennung `HUEBRIDGE`, Identität, Schlüssel und `HUEBRIDGE-22.json` werden weiter gelesen. Für eine frische parallele Testinstallation ein leeres Datenverzeichnis nutzen. Das alte hihmodul-Format `ids.json` und `nodes.json` wird nicht importiert.
 - Status und Log im Projektordner mit `docker compose ps` und `docker compose logs --tail 100 -f bridge` prüfen.

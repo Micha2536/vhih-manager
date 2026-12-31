@@ -22,7 +22,7 @@ function applianceEditor(root,source){
   const selected=()=>rows.filter(r=>r.box.checked);
   function update(){
     submit.disabled=!selected().length;
-    submit.textContent=submit.disabled?'Hausgeräte auswählen':selected().length+' übernehmen und Dienst starten';
+    submit.textContent=submit.disabled?'Hausgeräte auswählen':selected().length+' übernehmen';
   }
   function reset(){
     token=null;rows=[];list.replaceChildren();update();

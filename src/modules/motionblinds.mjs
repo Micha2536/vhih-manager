@@ -131,6 +131,7 @@ export default {
     const s=ctx.device.source;
     ctx.motion=motionState(ctx.emit);
     function update(data,kind){
+      if(kind)ctx.trace?.('fromBackend','MotionBlinds · Rückmeldung');
       ctx.motion.update(data,kind);
       ctx.online(true);
     }

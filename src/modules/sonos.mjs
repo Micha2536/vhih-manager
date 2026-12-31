@@ -3,7 +3,6 @@ import http from 'node:http';
 import dgram from 'node:dgram';
 import {SaxesParser} from 'saxes';
 import {localIp} from '../storage.mjs';
-import {poll} from './sources.mjs';
 
 export class SonosError extends Error {}
 const zone='urn:schemas-upnp-org:device:ZonePlayer:1';
@@ -87,11 +86,12 @@ export function playerClient(call=request){
     return {host,uid,model:clean(doc.get('modelName')),name:clean(doc.get('roomName'))||'Sonos '+host};
   }
   async function soap(host,service,action,params={}){
-    const topology=service==='ZoneGroupTopology';
+    const rootService=service==='ZoneGroupTopology'||service==='DeviceProperties';
     const urn='urn:schemas-upnp-org:service:'+service+':1';
-    const path=(topology?'/':'/MediaRenderer/')+service+'/Control';
-    const args=topology?{}:{InstanceID:0,...params};
-    const fields=Object.entries(args).map(([k,v])=>'<'+k+'>'+v+'</'+k+'>').join('');
+    const path=(rootService?'/':'/MediaRenderer/')+service+'/Control';
+    const args=rootService?{}:{InstanceID:0,...params};
+    const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    const fields=Object.entries(args).map(([k,v])=>'<'+k+'>'+escape(v)+'</'+k+'>').join('');
     const body='<?xml version="1.0" encoding="utf-8"?>'+
       '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'+
       '<s:Body><u:'+action+' xmlns:u="'+urn+'">'+fields+'</u:'+action+'></s:Body></s:Envelope>';
@@ -99,6 +99,12 @@ export function playerClient(call=request){
       SOAPAction:'"'+urn+'#'+action+'"','Content-Length':Buffer.byteLength(body)},body));
     if(!doc.items.some(n=>n.key===action+'Response'))throw new SonosError('Sonos hat den Befehl nicht bestätigt.');
     return doc;
+  }
+  async function household(host){
+    const doc=await soap(host,'DeviceProperties','GetHouseholdID');
+    const id=doc.get('CurrentHouseholdID');
+    if(!id||id.length>256||/\s/.test(id))throw new SonosError('Ungültige Sonos-Haushaltskennung.');
+    return id;
   }
   async function topology(host){
     const doc=await soap(host,'ZoneGroupTopology','GetZoneGroupState');
@@ -138,7 +144,7 @@ export function playerClient(call=request){
     }
     return value;
   }
-  async function read(source,expected){
+  async function read(source,expected,onGroup){
     const leader=await resolve(source);
     const [playState,volume,mute,track,media]=await Promise.all([
       playback(leader.host,expected),
@@ -158,6 +164,7 @@ export function playerClient(call=request){
       ||(!kind&&(!uri||/^https?:/i.test(uri))&&!/[1-9]/.test(track?.get('TrackDuration')));
     const station=radio?displayText(mediaInfo?.get('title'),uri):'';
     if(!playing.title)playing.title=station;
+    onGroup?.(leader.host);
     return {playing:playState,volume:+level,
       mute:Number(/^(1|true)$/i.test(silent)),...playing,station,group:leader.group};
   }
@@ -176,7 +183,93 @@ export function playerClient(call=request){
     const action=[value?'Play':'Pause',null,'Previous','Stop','Next'][instance];
     await soap(leader.host,'AVTransport',action,action==='Play'?{Speed:1}:{});
   }
-  return {identify,topology,read,write};
+  // The player owns the temporary URI until playback and source restoration finish.
+  const announcements=new Set();
+  async function classic(source,url,volume,interruptRadio=false){
+    if(announcements.has(source.uid))throw new SonosError('S1 · Vorherige Ansage läuft noch.');
+    if(!url)return prepare(source,url,volume,interruptRadio);
+    announcements.add(source.uid);
+    try{
+      const finish=await prepare(source,url,volume,interruptRadio);
+      finish().catch(()=>{}).finally(()=>announcements.delete(source.uid));
+    }catch(error){announcements.delete(source.uid);throw error}
+  }
+  async function prepare(source,url,volume,interruptRadio){
+    const {host,uid}=source;
+    const transport=(action,args)=>soap(host,'AVTransport',action,args);
+    const media=()=>transport('GetMediaInfo');
+    const state=async()=>(await transport('GetTransportInfo')).get('CurrentTransportState');
+    const stopped=s=>['STOPPED','NO_MEDIA_PRESENT'].includes(s);
+    const alone=async()=>{
+      const rooms=(await topology(host)).filter(p=>p.coordinator===uid&&!p.hidden);
+      return rooms.length===1&&rooms[0].uid===uid;
+    };
+    const [single,level,mute,old]=await Promise.all([alone(),
+      soap(host,'RenderingControl','GetVolume',{Channel:'Master'}),
+      soap(host,'RenderingControl','GetMute',{Channel:'Master'}),media()]);
+    if(!single)throw new SonosError('S1 · Bitte den Raum zuerst aus der Sonos-Gruppe lösen.');
+    if(!/^(0|false)$/i.test(mute.get('CurrentMute'))||!(+level.get('CurrentVolume')>0))
+      throw new SonosError('S1 · Bitte die Box in Sonos hörbar stellen.');
+    const previous=old.get('CurrentURI'),meta=old.get('CurrentURIMetaData');
+    const before=await state();
+    const radio=/^(?:x-rincon-mp3radio|x-sonosapi-(?:stream|radio|hls)):/i.test(previous)||
+      (/^https?:/i.test(previous)&&/audioBroadcast/i.test(metadata(meta)?.get('class')||''));
+    const resume=before==='PLAYING'&&radio&&interruptRadio===true;
+    if(!resume&&!stopped(before)){
+      if(before==='PLAYING'&&radio)throw new SonosError('S1 · Radio läuft. „Radio kurz unterbrechen“ aktivieren oder Sender stoppen.');
+      throw new SonosError('S1 · Wiedergabe läuft oder ist pausiert. Bitte zuerst stoppen.');
+    }
+    if(/^x-rincon-queue:/i.test(previous))throw new SonosError('S1 · Aktive Warteschlange bleibt geschützt. Bitte eine andere Quelle wählen.');
+    if(!url)return +level.get('CurrentVolume');
+    const set=(uri,metadata)=>transport('SetAVTransportURI',{CurrentURI:uri,CurrentURIMetaData:metadata});
+    const original=+level.get('CurrentVolume');
+    const getLevel=async()=>+(await soap(host,'RenderingControl','GetVolume',{Channel:'Master'})).get('CurrentVolume');
+    const setLevel=DesiredVolume=>soap(host,'RenderingControl','SetVolume',{Channel:'Master',DesiredVolume});
+    const desired=volume??original;
+    if(!Number.isInteger(desired)||desired<1||desired>100)throw new SonosError('S1 · Lautstärke prüfen.');
+    if((await media()).get('CurrentURI')!==previous||await state()!==before||!await alone())
+      throw new SonosError('S1 · Wiedergabe oder Gruppe wurde inzwischen geändert.');
+    let changed=false;
+    const restore=async()=>{
+      if((await media()).get('CurrentURI')!==url||!await alone())return;
+      if(changed&&await getLevel()===desired)await setLevel(original);
+      if(!stopped(await state())||(await media()).get('CurrentURI')!==url)return;
+      await set(previous,meta==='NOT_IMPLEMENTED'?'':meta);
+      if(resume&&await alone()&&(await media()).get('CurrentURI')===previous&&stopped(await state()))
+        await transport('Play',{Speed:1});
+    };
+    try{
+      await set(url,'');
+      if(!await alone()||(await media()).get('CurrentURI')!==url)throw new SonosError('S1 · Raum oder Quelle wurde gewechselt.');
+      if(desired!==original){changed=true;await setLevel(desired)}
+      await transport('Play',{Speed:1});
+      const deadline=Date.now()+6500;
+      for(;;){
+        const info=await transport('GetTransportInfo');
+        const s=info.get('CurrentTransportState');
+        if(info.get('CurrentTransportStatus')==='ERROR_OCCURRED')throw new SonosError('S1 · Sonos meldet einen Wiedergabefehler.');
+        if(s==='PLAYING'){
+          if((await media()).get('CurrentURI')!==url)throw new SonosError('S1 · Quelle wurde gewechselt.');
+          break;
+        }
+        if(Date.now()>=deadline||s==='PAUSED_PLAYBACK')
+          throw new SonosError('S1 · Kein Wiedergabestart bestätigt · '+(['STOPPED','NO_MEDIA_PRESENT','PAUSED_PLAYBACK','TRANSITIONING'].includes(s)?s:'unbekannter Zustand'));
+        await delay(150);
+      }
+    }catch(e){await restore().catch(()=>{});throw e}
+    async function finish(){
+      const until=Date.now()+120000;
+      while(Date.now()<until){
+        await delay(500);
+        const s=await state();
+        if((await media()).get('CurrentURI')!==url)return;
+        if(stopped(s)||s==='PAUSED_PLAYBACK'){await restore();return}
+      }
+      await restore();
+    }
+    return ()=>finish().catch(()=>restore());
+  }
+  return {identify,household,topology,read,write,classic};
 }
 
 export function discoverHosts(ms=2500){
@@ -229,7 +322,7 @@ const lastDimmers=new WeakMap();
 const lastPlaybackChange=new WeakMap();
 export async function refresh(ctx,api=client,expected){
   if(expected!==undefined)pendingPlayback.add(ctx.device);
-  const s=await api.read(ctx.device.source,expected);
+  const s=await api.read(ctx.device.source,expected,ctx.onGroup);
   // The text dimmer has a numeric value of zero. Finish a dimmer update
   // with the actual playback state, even when only the station changed.
   const station=s.station||'–';
@@ -255,6 +348,74 @@ export async function refresh(ctx,api=client,expected){
   }
   ctx.online(true);
 }
+const listeners=new Map();
+export function sonosEvent(event){listeners.get(event.id)?.(event)}
+function watch(sonosWatch){
+  if(process.connected)process.send({sonosWatch},()=>{});
+}
+
+export function observeSonos(ctx,api=client,register=watch){
+  const {id,source}=ctx.device;
+  let live=false,closed=false,running=false,queued=false,leader,periodic,burst;
+  function schedule(){
+    clearTimeout(periodic);
+    if(!closed)periodic=setTimeout(()=>read(false),live?60000:5000);
+  }
+  function mode(value){
+    if(live===value)return;
+    live=value;
+    ctx.watchMode?.(live?'live':'poll');
+    ctx.trace?.('system',live?'Sonos · UPnP aktiv · Abgleich alle 60 s':'Sonos · Rückfall auf 5-s-Abfrage');
+    schedule();
+  }
+  ctx.watchMode?.('poll');
+  ctx.onGroup=host=>{
+    if(closed||leader===host)return;
+    leader=host;
+    mode(false);
+    register({id,host:source.host,leader});
+  };
+  function changed(){
+    if(closed)return;
+    if(running){queued=true;return}
+    // Coalesce multiple service notifications for one change, without starving busy rooms.
+    if(!burst)burst=setTimeout(()=>read(true),180);
+  }
+  async function read(event){
+    if(closed)return;
+    if(running){if(event)queued=true;else schedule();return}
+    running=true;
+    clearTimeout(burst);burst=null;
+    try{
+      await ctx.enqueue(async()=>{
+        if(closed)return;
+        ctx.trace?.('toBackend',event?'Sonos · Ereignis abgleichen':'Sonos · Status abfragen');
+        await refresh(ctx,api);
+        ctx.trace?.('fromBackend','Sonos · Status erhalten');
+      });
+    }catch(error){
+      if(closed)return;
+      if(leader){leader=null;register({id})}
+      mode(false);
+      ctx.online(false,error instanceof SonosError?error.message:'Sonos · Lautsprecher, IP und TCP 1400 prüfen.');
+    }finally{
+      running=false;
+      if(!event)schedule();
+      if(queued){queued=false;changed()}
+    }
+  }
+  listeners.set(id,({live,service})=>{
+    mode(live);
+    if(service)changed();
+  });
+  read(false);
+  return ()=>{
+    closed=true;
+    listeners.delete(id);
+    clearTimeout(periodic);clearTimeout(burst);
+    if(leader)register({id});
+  };
+}
 export default {
   id:'sonos',
   discover:devices=>devices.map(device=>({device,profile:15,image:'nodeicon_speaker',attributes:[
@@ -264,7 +425,7 @@ export default {
     ...['Titel','Interpret','Gruppe'].map(name=>({type:45,name,unit:'text',max:1,writable:false})),
     {type:2,name:'Sender',hih:true,instance:1,max:100,unit:'text',writable:false}
   ].map((p,i)=>({...p,aid:20000000+device.id*1000+i+1}))})),
-  start:ctx=>poll(ctx,5,refresh),
+  start:ctx=>observeSonos(ctx),
   async handleCommand(ctx,api=client){
     const {type,instance}=ctx.attribute;
     await api.write(ctx.device.source,ctx.attribute,ctx.value);

@@ -129,7 +129,7 @@ check_images() {
   image=$(awk -v target="runtime-$runtime" '$1=="FROM" && $4==target {print $2;exit}' Dockerfile)
   [[ $image == node:* ]] || fail "Node-Basisimage für $platform_id fehlt im Dockerfile."
   echo "Prüfe $image mit Node.js und npm vor dem Build …"
-  if "${probe[@]}" "$image" sh -ec 'node -e "require(\"node:crypto\").randomBytes(8);process.hrtime();console.log(process.version,process.arch)" && npm --version'; then
+  if "${probe[@]}" "$image" sh -ec 'node -e "require(\"node:crypto\").randomBytes(8);require(\"node:sqlite\");process.hrtime();console.log(process.version,process.arch)" && npm --version'; then
     :
   else
     rc=$?

@@ -117,7 +117,7 @@ function waveEditor(root,source,changed){
   function update(){
     const count=selected().length;
     submit.disabled=!count;
-    submit.textContent=count?count+' übernehmen und Dienst starten':'Geräte auswählen';
+    submit.textContent=count?count+' übernehmen':'Geräte auswählen';
     changed();
   }
   function reset(){

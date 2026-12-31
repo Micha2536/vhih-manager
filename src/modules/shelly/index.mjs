@@ -15,8 +15,10 @@ export async function rpc({ip,channel},method,params={}){
   if(data.error||!data.result)throw Error('Shelly RPC fehlgeschlagen');
   return data.result;
 }
-async function refresh({device,emit,online}){
+async function refresh({device,emit,online,trace}){
+  trace?.('toBackend','Shelly.GetStatus');
   const states=await rpc({ip:device.ip},'Shelly.GetStatus');
+  trace?.('fromBackend','Shelly.GetStatus');
   const channels=channelsOf(device);
   if(channels.some(c=>typeof states['switch:'+c.channel]?.output!=='boolean'))throw Error('Schaltkanal fehlt');
   const meters=device.meterInstances||meterInstances(channels,device);
@@ -53,14 +55,16 @@ export default {
     });
   },
   start(ctx){
+    let stopped=false,timer;
     const poll=async()=>{
       await ctx.enqueue(async()=>{
         ctx.busy=true;
         try{await refresh(ctx)}catch{ctx.online(false)}finally{ctx.busy=false}
       }).catch(()=>{});
-      setTimeout(poll,10000);
+      if(!stopped)timer=setTimeout(poll,10000);
     };
     poll();
+    return ()=>{stopped=true;clearTimeout(timer)};
   },
   async handleCommand(ctx){
     await rpc({ip:ctx.device.ip,channel:ctx.channel},'Switch.Set',{on:Boolean(ctx.value)});

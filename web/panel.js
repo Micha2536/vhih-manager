@@ -29,7 +29,7 @@ function controls(){
   const state=config?.state;
   serviceButtons.forEach(b=>{
     const action=b.dataset.action;
-    b.disabled=blocked||!config?.canStart||['activating','deactivating','reloading'].includes(state)
+    b.disabled=blocked||(action!=='stop'&&!config?.canStart)||['activating','deactivating','reloading'].includes(state)
       ||(action==='start'&&state==='active')||(action==='stop'&&state==='inactive');
   });
 }
@@ -47,7 +47,7 @@ function render(data){
   $('keyText').classList.toggle('ok',config.paired);
   $('pair').querySelector('span').textContent=config.paired?'Neu koppeln':'Koppeln';
   $('syncText').textContent='Stand '+new Date().toLocaleTimeString('de-DE');
-  $('hint').textContent=pending?'Zum Übernehmen den Dienst starten oder neu starten.':'Geänderte Einstellungen gelten nach dem Neustart des Dienstes.';
+  $('hint').textContent=pending?'Zum Übernehmen den Dienst starten oder neu starten.':'Geänderte Hue-Grundeinstellungen gelten nach dem Neustart des Dienstes.';
   controls();
 }
 

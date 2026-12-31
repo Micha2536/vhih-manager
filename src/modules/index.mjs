@@ -1,4 +1,5 @@
-import roborock from './roborock.mjs';
+import {audioProvider,AudioError} from './audio.mjs';
+import roborock,{RobotCommandError} from './roborock.mjs';
 import homeconnect from './homeconnect.mjs';
 import {templates} from './modbus-profiles.mjs';
 import {VeluxError} from './velux-window.mjs';
@@ -22,13 +23,13 @@ const keyOf=(type,instance)=>instance?type+':'+instance:String(type);
 const providers=[shelly,demo,modbus,mqtt,motion,velux,bosch,sonos,zwave,homeconnect,roborock];
 
 // Hue keeps its original IDs. Conflicts abort before publishing any nodes.
-export function combine(hue,config,send,monitor,{mqttStateDir}={}){
+export function combine(hue,config,send,monitor,{mqttStateDir,active=()=>true}={}){
   const entries=[...(hue?.model.entries||[])];
   const controls=hue?.model.controls||new Map();
   const routes=new Map(), targets=new Map(), starters=[];
   const reserved=new Set(entries.map(e=>e.node.id));
   const attrIds=new Set(entries.flatMap(e=>e.node.attributes.map(a=>a.id)));
-  for(const provider of providers){
+  for(const provider of [...providers,audioProvider()]){
     const devices=(config.devices||[]).filter(d=>d.module===provider.id);
     for(const def of provider.discover(devices)){
       const device=def.device, id=device.id, rid=provider.id+'-'+id;
@@ -56,8 +57,12 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       const values={};
       let tail=Promise.resolve(),pending=0;
       const ctx={device,mqttStateDir,busy:false,
+        watchMode(value){if(active())row.watchMode=value},
+        trace(direction,text){
+          if(active())monitor.record(direction,text,id);
+        },
         issue(message){
-          if(row.issue===message)return;
+          if(!active()||row.issue===message)return;
           row.issue=message;
           if(message)monitor.record('error',message,id);
         },
@@ -82,7 +87,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         emit(type,value,instance=0,target=value,data,confirm=false){
           const a=node.attributes.find(x=>x.type===type&&x.instance===instance);
           if(!a||!Number.isFinite(value)||value<a.minimum||value>a.maximum)return false;
-          const control=values[keyOf(type===304&&provider.id==='roborock'?1:type,instance)];
+          const control=values[keyOf(type===304&&['audio','roborock'].includes(provider.id)?1:type,instance)];
           if(control)control.value=value;
           if(a.current_value===value&&a.target_value===target&&(data===undefined||a.data===data)){
             if(confirm)send({attribute:a},'module');
@@ -110,21 +115,31 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
         node.attributes.push(a);
         if(!a.editable)continue;
         // Panel and MQTT use binary channels. HiH exposes the actual impulse attribute.
-        const key=keyOf(provider.id==='roborock'&&a.type===304?1:a.type,instance);
+        const key=keyOf(['audio','roborock'].includes(provider.id)&&a.type===304?1:a.type,instance);
         const commandMax=field.commandMax??a.maximum;
         const thermostat=device.module==='bosch'&&a.type===6;
         values[key]={min:thermostat?a.minimum:0,max:commandMax,value:v};
-        if(['mqtt','bosch','sonos','zwave','roborock'].includes(device.module))values[key].name=field.name;
+        if(['mqtt','bosch','sonos','zwave','roborock','audio'].includes(device.module))values[key].name=field.name;
         if(field.channel!==undefined)values[key].channel=field.channel;
-        const execute=(value,sender)=>ctx.enqueue(async()=>{
-          if(!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');
-          if(!Number.isInteger(thermostat?value*2:value)||value<values[key].min||value>commandMax)throw Error('Ungültiger Wert');
-          ctx.busy=true;
-          try{
-            await provider.handleCommand({...ctx,attribute:a,channel:field.channel,value});
-            monitor.record('module','Befehl · '+device.module,id,aid,value,a.type,sender);
-          }finally{ctx.busy=false}
-        });
+        const execute=(value,sender)=>{
+          monitor.record('toModule','Befehl',id,aid,value,a.type,sender);
+          return ctx.enqueue(async()=>{
+            if(!active()||!device.enabled||node.state===2||ctx.busy)throw Error('Gerät nicht verfügbar oder beschäftigt');
+            if(!Number.isInteger(thermostat?value*2:value)||value<values[key].min||value>commandMax)throw Error('Ungültiger Wert');
+            ctx.busy=true;
+            try{
+              const external=!['demo_default','audio'].includes(device.module)&&
+                (device.module!=='roborock'||value);
+              if(external)monitor.record('toBackend','Befehl',id,aid,value,a.type,sender);
+              await provider.handleCommand({...ctx,attribute:a,channel:field.channel,value});
+              if(external)monitor.record('fromBackend','Auftrag verarbeitet',id,aid,null,a.type,sender);
+              monitor.record('fromModule','Befehl verarbeitet',id,aid,value,a.type,sender);
+            }catch(err){
+              monitor.record('error','Modulbefehl fehlgeschlagen',id,aid,value,a.type,sender);
+              throw err;
+            }finally{ctx.busy=false}
+          });
+        };
         routes.set(aid,{id,execute});
         targets.set(rid+'|'+key,{id,execute});
       }
@@ -154,7 +169,7 @@ export function combine(hue,config,send,monitor,{mqttStateDir}={}){
       if(!route||route.id!==input.nodeId)return {status:409,error:'Gerät nicht verfügbar'};
       try{await route.execute(input.value,input.sender||'Panel');return {ok:true}}
       catch(err){
-        if(err instanceof WaveError||err instanceof SonosError||err instanceof BoschError||err instanceof VeluxError)return {status:409,error:err.message};
+        if(err instanceof AudioError||err instanceof RobotCommandError||err instanceof WaveError||err instanceof SonosError||err instanceof BoschError||err instanceof VeluxError)return {status:409,error:err.message};
         if(err instanceof MotionError){
           const sent=err instanceof UnconfirmedMove;
           monitor.record(sent?'module':'error',(sent?'Fahrbefehl gesendet, Bestätigung fehlt · ':'MotionBlinds · ')+err.message,route.id);

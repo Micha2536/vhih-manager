@@ -101,16 +101,21 @@ export function approveApi(host,id,pin){
   atomic(file(host),JSON.stringify(client));
 }
 
-export function request(host,client,resource,body,password){
+export function request(host,client,resource,body,password,signal){
+  const rpc=resource===null;
+  const timeout=rpc&&body[0].method==="RE/longPoll"?35000:10000;
   const port=password?8443:8444;
   const agent=new https.Agent({keepAlive:false});
-  agent.createConnection=(_,cb)=>connect(host,port,client,cb);
+  agent.createConnection=(_,cb)=>connect(host,port,client,(error,socket)=>{
+    if(socket)socket.setTimeout(timeout);
+    cb(error,socket);
+  });
   return new Promise((resolve,reject)=>{
     const headers={'Content-Type':'application/json'};
     if(password)headers.Systempassword=Buffer.from(password).toString('base64');
     else headers['api-version']='3.2';
-    const req=https.request({host,port,agent,path:'/smarthome/'+resource,headers,
-      method:password?'POST':body?'PUT':'GET',signal:AbortSignal.timeout(10000)},res=>{
+    const req=https.request({host,port,agent,path:rpc?'/remote/json-rpc':'/smarthome/'+resource,headers,
+      method:password||rpc?'POST':body?'PUT':'GET',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)},res=>{
       const chunks=[];
       let size=0;
       res.on('error',reject);
@@ -121,7 +126,7 @@ export function request(host,client,resource,body,password){
       res.on('end',()=>{
         if(res.statusCode<200||res.statusCode>=300)return reject(new BoschError('Bosch HTTP '+res.statusCode+
           (password?' · Taste und Systempasswort prüfen.':' · Kopplung und Zugriffsrechte prüfen.')));
-        if(body)return resolve();
+        if(body&&!rpc)return resolve();
         try{resolve(JSON.parse(Buffer.concat(chunks).toString()))}catch{reject(new BoschError('Bosch · TCP 8444 · Ungültige JSON-Antwort.'))}
       });
     });

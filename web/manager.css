@@ -73,6 +73,9 @@
 .readings input:before,.readings input:after{display:none}
 .readings label:has(:disabled){opacity:.54}
 #manualList .badge{display:inline-block;margin-top:7px}
+#manualList button.deleteDevice,#devices button.deleteDevice,#newDevice button.deleteDevice{color:#ab253c;border-color:#e9bec6;background:#fff}
+#manualList button.deleteDevice:hover,#devices button.deleteDevice:hover,#newDevice button.deleteDevice:hover{background:#fff1f3}
+#newDevice #deleteDevice{width:100%;margin-top:8px}
 #manualList .actions{display:flex;flex-wrap:wrap;gap:8px}
 #manualList .offline{background:#ffefd9;color:#964200}
 @media(max-width:600px){
@@ -265,3 +268,87 @@
 .dev .robotPlan details summary{display:flex;align-items:center;min-height:44px}
 .dev .robotPlan details:not([open]) summary:after{transform:none}
 .robotPlan details :is(input,select){width:100%;min-width:0}
+.robotLibrary{margin:16px 0;min-width:0}
+.robotPrograms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;margin:12px 0}
+.robotPreset{background:#f7f8ff;border:1px solid #dedff4;padding:16px;border-radius:14px;min-width:0;overflow-wrap:anywhere}
+.robotPreset p,.robotPreset small{display:block;color:#575c75;margin:6px 0;font-size:14px}
+.robotPreset .sonosTransport{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+.robotPreset button{font-size:14px;padding:8px 11px;min-height:40px}
+.robotPreset button:first-child{background:#5742df;color:white;border-color:#5742df}
+.robotPreset button.robotRemove{color:#aa304b}
+.robotPreset button:disabled{opacity:.5}
+.robotPlan{scroll-margin-top:100px}
+[data-module=audio] #sourceFields,.audioList,.audioItem,.audioTargets{display:grid;gap:12px;min-width:0}
+[data-module=audio] #sourceFields [hidden]{display:none!important}
+[data-module=audio] #sourceFields details{padding:14px;border:1px solid #dadcf0;border-radius:14px}
+[data-module=audio] #sourceFields summary{cursor:pointer;color:#513adc;font-weight:650}
+[data-module=audio] #sourceFields output{float:right;color:#513adc}
+[data-module=audio] #sourceFields input[type=range]{accent-color:#5742df;width:100%;padding:0}
+.audioItem{padding:16px;background:#f7f8ff;border:1px solid #dfe1f7;border-radius:16px;grid-template-columns:minmax(0,1fr)}
+.audioItem textarea{display:block;resize:vertical;width:100%;box-sizing:border-box;font:inherit;color:#181d34;font-weight:400;border:1px solid #dbdeef;border-radius:10px;padding:12px;margin-top:8px}
+.audioTargets{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.audioLine,.audioTools,.audioItem label.audioRoom{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.audioLine{justify-content:space-between;margin:10px 0;overflow-wrap:anywhere}
+.audioItem label.audioRoom{flex-wrap:nowrap;background:white;border:1px solid #dbdeef;padding:10px;border-radius:10px;overflow-wrap:anywhere}
+.audioItem label.audioRoom:has(:checked){border-color:#806ae3;color:#4f36cf}
+#sourceFields .audioItem input[type=checkbox]{-webkit-appearance:checkbox;appearance:auto;width:18px;height:18px;margin:0;background:initial;border-radius:initial;accent-color:#5742df}
+#sourceFields .audioItem input[type=checkbox]::before{content:none;display:none}
+.audioTools button:first-child{background:#5742df;color:white}
+.audioTools button:last-child{color:#a52a45}
+.audioNote{font-size:14px;margin:0;color:#523ab9}
+.audioNote:empty,.audioItem small:empty{display:none}
+
+.audioHook{border-top:1px solid #dfe1f7;padding-top:12px;min-width:0}
+.audioHook .hookOptions{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:12px}
+.audioHook input[readonly]{font-family:monospace;font-size:14px;background:#fff}
+.audioHook .audioTools button:last-child{color:#6941a5}
+
+/* Aktuelle Hinweise und Werkzeuge oberhalb des Ereignisverlaufs */
+#status{padding-block:0;margin-bottom:16px}
+#status summary{display:flex;align-items:center;gap:12px;min-height:74px;cursor:pointer;list-style:none}
+#status summary::-webkit-details-marker{display:none}
+#status summary strong{font-size:17px;letter-spacing:-.4px}
+#status summary>.i{margin-left:auto;color:var(--purple);flex:none}
+#status[open] summary>.i{transform:rotate(90deg)}
+#diagBrief{font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+#diagBrief[data-warning=true]{color:#91460a}
+.diagnosticBody{border-top:1px solid var(--border);display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);padding-block:22px;gap:26px}
+.diagnosticBody>div+div{padding-left:26px;border-left:1px solid var(--border)}
+.diagnosticBody h2{font-size:17px;margin-bottom:8px}
+.diagnosticBody p{font-size:14px;line-height:1.55;color:var(--dim)}
+#issues{max-height:16rem;overflow:auto}
+#issues .issue{margin-top:10px;padding-top:10px}
+.diagLinks{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin-top:16px;font-size:14px}
+.diagLinks .toolCard,.diagLinks #portCheck{margin:0}
+.diagLinks a{font-weight:600;text-underline-offset:3px}
+#download{margin-top:16px;max-width:100%}
+#downloadNote:not(:empty){margin-top:10px}
+@media(max-width:760px){
+ .diagnosticBody{grid-template-columns:minmax(0,1fr);gap:18px;padding-block:18px}
+ .diagnosticBody>div+div{padding:18px 0 0;border:0;border-top:1px solid var(--border)}
+}
+@media(max-width:540px){
+ #views{grid-template-columns:repeat(6,minmax(0,1fr))}
+ #views button{grid-column:span 2}
+ #views button:nth-child(n+4){grid-column:span 3}
+ #views #warnCount:not(:empty){display:inline-block}
+ #status summary{display:grid;grid-template-columns:auto 1fr auto;gap:0 10px;padding-block:12px}
+ #status .tile,#status summary>.i{grid-row:1/3}
+ #status summary>.i{grid-column:3}
+ #diagBrief{grid-column:2;font-size:13px}
+}
+
+#events .event b{min-width:170px;max-width:205px}
+#events .event time{min-width:100px}
+#events .event time small{font-size:11px;display:block;margin-top:3px}
+#events .event .homeeIn,#events .event .toModule,#events .event .toBackend,#events .event .mqttIn{color:#5543c8;background:#efedff}
+#events .event .homeeOut,#events .event .fromModule,#events .event .fromBackend,#events .event .mqttOut{color:#006e56;background:#e2f8f2}
+.logPages{display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--border);padding-top:14px}
+#logNotice{padding:10px 0;color:#a44920}
+@media(max-width:700px){
+ #events .event{grid-template-columns:auto minmax(0,1fr) auto}
+ #events .event b{min-width:0;max-width:100%}
+ #events .event span{max-width:86px;overflow-wrap:anywhere}
+ .logPages{font-size:13px}
+ .logPages button{padding:0 8px;font-size:13px}
+}

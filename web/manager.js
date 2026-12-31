@@ -118,7 +118,7 @@
     input('name').disabled=motor&&!editing;
     const submit=form.querySelector('[type=submit]');
     submit.disabled=false;
-    submit.textContent=editing?'Änderungen speichern':'Anlegen und Dienst starten';
+    submit.textContent=editing?'Änderungen speichern':'Gerät anlegen';
     extra=sourceEditor(module,editing?.source,route.onchange,editing);
     route.onchange();
     const shelly=input('module').value==='shelly';
@@ -126,12 +126,13 @@
     ip.disabled=!shelly;
     ip.required=shelly;
     resetProbe();
-    $('effect').textContent=module==='hue'?'Der Name gilt für den Manager und seine Ausgaben. In der Hue App bleibt er unverändert. Beim Speichern startet der Dienst neu.':(extra?'':shelly?'Shelly ab Gen 2 ohne Passwort. ':'Virtuelles Licht mit Dimmer. ')+
-      'Weitere Wege unter „Anbindung“ aktivieren. Beim Speichern startet der Dienst für alle Module neu.';
+    $('effect').textContent=module==='hue'?'Der Name gilt für den Manager und seine Ausgaben. In der Hue App bleibt er unverändert.':(extra?'':shelly?'Shelly ab Gen 2 ohne Passwort. ':'Virtuelles Licht mit Dimmer. ')+
+      'Weitere Wege unter „Anbindung“ aktivieren.';
   }
   function add(id,device){
     if(!config||busy)return;
     editing=device;
+    $('deleteDevice').hidden=!device||id==='hue';
     form.reset();
     autoName='';
     $('found').hidden=true;
@@ -162,6 +163,26 @@
     const device=mod?mod.devices.find(item=>item.id===d.id):d;
     if(device)add(mod?.id||'hue',device);
   });
+  async function removeDevice(module,id,rev=config?.revision){
+    if(!config||busy||module==='hue')return;
+    const device=config.modules.find(m=>m.id===module)?.devices.find(d=>d.id===id);
+    if(!device||rev!==config.revision){
+      const msg='Liste wurde geändert. Bitte neu laden.';
+      if(editor.open)$('formError').textContent=msg;else notify(msg,true);
+      return;
+    }
+    const route=routeOf(id);
+    const notes=['Der Eintrag und seine Einstellungen werden aus dem Manager gelöscht. Die ID bleibt reserviert.'];
+    if(module==='zwave')notes.push('Der Z-Wave-Knoten bleibt am Controller angelernt.');
+    if(module==='audio')notes.push('Alle zugehörigen Taster und Webhooks entfallen. Die Audiothek bleibt erhalten.');
+    if(module==='roborock'&&device.programs?.some(p=>!p.deleted))notes.push('Die gespeicherten Reinigungsprogramme entfallen ebenfalls.');
+    if(route==='mqtt')notes.push('Die MQTT-Discovery-Anmeldung wird zurückgezogen.');
+    if(route!=='local')notes.push('Bitte anschließend Geräte und Homeegramme in homee prüfen.');
+    if(await ask('„'+device.name+'“ (#'+id+') löschen?',notes.join(' '),'Gerät löschen'))
+      await change({action:'delete',module,id,revision:rev});
+  }
+  $('deleteDevice').onclick=()=>removeDevice(input('module').value,editing?.id,Number(editor.dataset.revision));
+  document.addEventListener('delete-device',({detail:d})=>removeDevice(d.kind,d.id));
   document.addEventListener('expert-device',({detail:d})=>{
     if(config&&!busy)openExpert({action:'expert',id:d.id,rid:d.rid,revision:config.revision},change);
   });
@@ -181,7 +202,9 @@
       editor.close();
       render(data);
       document.dispatchEvent(new Event('hue-service-change'));
-      notify('Gespeichert. '+(data.canStart?'Der Dienst startet mit der neuen Geräteliste.':'Alle Geräte sind pausiert.'));
+      const message=payload.action==='delete'?'Gerät #'+payload.id+' aus dem Manager gelöscht.':'Gespeichert.';
+      const info={live:' Im laufenden Betrieb übernommen.',restart:' Dienst wird neu gestartet.',started:' Dienst startet.',stopped:' Keine aktiven Geräte.'};
+      notify(message+(info[data.applied]||''));
       setTimeout(()=>$('reload').click(),1200);
     }catch(error){
       if(payload.experts||payload.action==='robot-program')throw error;
@@ -287,7 +310,7 @@
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
       svg.setAttribute('class','i');
       const use=document.createElementNS(svg.namespaceURI,'use');
-      use.setAttribute('href',hue?'#layers':m.id==='roborock'?'#vacuum':m.id==='homeconnect'?'#layers':m.id==='zwave'?'#net':m.id==='sonos'?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
+      use.setAttribute('href',hue?'#layers':m.id==='roborock'?'#vacuum':m.id==='homeconnect'?'#layers':m.id==='zwave'?'#net':['audio','sonos'].includes(m.id)?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
       svg.append(use);icon.append(svg);
       const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
@@ -314,7 +337,7 @@
         const row=el('div',null,'row');
         row.dataset.module=m.id;
         const info=el('div');
-        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+(device.source?' · '+(device.source.host||device.source.motor||device.source.model):'')+' · '+choices[routeOf(device.id)]));
+        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+(device.source?' · '+(m.id==='audio'?device.source.items.length+' Durchsagen':device.source.host||device.source.motor||device.source.model):'')+' · '+choices[routeOf(device.id)]));
         if(device.source?.window)info.querySelector('strong').append(el('span','Dachfenster · Beta','windowBeta'));
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
@@ -327,13 +350,13 @@
         info.append(badge);
         const toggle=button(device.enabled?'Pausieren':'Aktivieren',async()=>{
           const rev=config.revision;
-          if(await ask(device.enabled?'Gerät pausieren?':'Gerät aktivieren?',device.name+' behält seine ID. Der Dienst für alle Module wird neu gestartet.','Übernehmen'))
+          if(await ask(device.enabled?'Gerät pausieren?':'Gerät aktivieren?',device.name+' behält seine ID.','Übernehmen'))
             change({action:'toggle',id:device.id,revision:rev,enabled:!device.enabled});
         });
         const actions=el('div',null,'actions');
         actions.append(button('Bearbeiten',()=>add(m.id,device)));
         if(routeOf(device.id)==='hih')actions.append(button('vHiH-Expertenmodus',()=>openExpert({action:'expert',id:device.id,revision:config.revision},change)));
-        actions.append(toggle);
+        actions.append(toggle,button('Löschen',()=>removeDevice(m.id,device.id),'deleteDevice'));
         row.append(info,actions);list.append(row);
       }
     }
@@ -435,7 +458,7 @@
     const payload={mode:mode(),revision:config.revision,host:form.elements.host.value.trim(),port:form.elements.port.valueAsNumber,
       ids:withMqtt()?assigned('mqtt'):[],hihIds:mode()==='parallel'?assigned('hih'):[],write:withMqtt()?data.getAll('write').map(Number):[]};
     if(withMqtt()&&(!payload.ids.length||!payload.host))return notify('Broker-IP eingeben und mindestens ein Gerät auswählen.',true);
-    if(!await ask('Anbindung ändern?',labels[payload.mode]+(withMqtt()?' · '+payload.ids.length+' MQTT-Geräte':'')+(payload.mode==='parallel'?' · '+payload.hihIds.length+' HiH-Geräte':'')+'. Der Dienst startet neu. Abgewählte MQTT-Geräte werden beim bisherigen Broker abgemeldet. Vorhandene homee-Automationen können betroffen sein.','Übernehmen'))return;
+    if(!await ask('Anbindung ändern?',labels[payload.mode]+(withMqtt()?' · '+payload.ids.length+' MQTT-Geräte':'')+(payload.mode==='parallel'?' · '+payload.hihIds.length+' HiH-Geräte':'')+'. Bei einem Wechsel von Betriebsart oder Broker startet der Dienst neu. Abgewählte MQTT-Geräte werden beim bisherigen Broker abgemeldet. Vorhandene homee-Automationen können betroffen sein.','Übernehmen'))return;
     busy=true;revision++;controls();
     try{
       const response=await fetch('/api/output',{method:'POST',headers:{'Content-Type':'application/json','X-Hue-Panel':'1'},
@@ -443,7 +466,7 @@
       const result=await response.json();
       if(!response.ok)throw Error(result.error||'Speichern fehlgeschlagen');
       render(result);
-      notify('Anbindung gespeichert.');
+      notify(result.applied==='live'?'Zuordnung im laufenden Betrieb übernommen.':'Anbindung gespeichert.');
       document.dispatchEvent(new Event('hue-service-change'));
       setTimeout(()=>$('reload').click(),1400);
     }catch(err){notify(err.message,true)}

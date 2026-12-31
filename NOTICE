@@ -21,3 +21,8 @@ This community integration is not affiliated with or endorsed by VELUX.
 
 The Roborock integration uses python-roborock (https://github.com/Python-roborock/python-roborock)
 and follows the SmartHomeBoard Server adapter for V1 and Q10 devices.
+
+Audio announcements use sonos-websocket (MIT, https://github.com/jjlawren/sonos-websocket)
+and the Piper TTS engine (GPL-3.0, https://github.com/OHF-Voice/piper1-gpl).
+Voice models are downloaded separately on request. Check each MODEL_CARD for its terms:
+https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE

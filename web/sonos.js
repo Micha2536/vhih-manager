@@ -23,7 +23,7 @@ function sonosEditor(root,source){
   const selected=()=>rows.filter(r=>r.box.checked);
   function update(){
     submit.disabled=!selected().length;
-    submit.textContent=submit.disabled?'Räume auswählen':selected().length+' übernehmen und Dienst starten';
+    submit.textContent=submit.disabled?'Räume auswählen':selected().length+' übernehmen';
   }
   function reset(){
     controller?.abort();controller=null;token=null;rows=[];list.replaceChildren();

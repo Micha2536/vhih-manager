@@ -1,3 +1,4 @@
+import {normalizeAudio} from './modules/audio.mjs';
 import {address} from './modules/zwave-client.mjs';
 import {recommendedSlots,profilesFor} from './modules/bosch-fields.mjs';
 import {sources,normalize} from './modules/sources.mjs';
@@ -12,6 +13,7 @@ export const catalog=[
   {id:'roborock',name:'Roborock',description:'Saugroboter über das Roborock-Konto verbinden. Reinigung starten, pausieren und zur Station schicken.'},
   {id:'homeconnect',name:'Bosch Home Connect',description:'Hausgeräte über das Home-Connect-Konto verbinden. Betrieb, Tür und Programmfortschritt verfolgen.'},
   {id:'zwave',name:'Z-Wave JS UI',description:'Verbundene Geräte vom lokalen Z-Wave JS Server abrufen, auswählen und steuern.'},
+  {id:'audio',name:'Sprachausgabe & Audio',description:'Durchsagen und Audiodateien auf Sonos abspielen. Taster für homee und MQTT anlegen.'},
   {id:'sonos',name:'Sonos',description:'Lautsprecher im Heimnetz finden, Räume auswählen und die Wiedergabe steuern.'},
   ...sources,
   {id:'demo_default',name:'Testlicht',description:'Ein virtuelles Licht anlegen und ohne zusätzliche Hardware schalten und dimmen.'}
@@ -34,7 +36,23 @@ export function changeDevice(cfg,input){
   const devices=structuredClone(cfg.devices||[]);
   const name=typeof input.name==='string'?input.name.trim():'';
   const module=input.module;
-  if(input.action==='toggle'){
+  if(input.action==='delete'){
+    const index=devices.findIndex(d=>d.id===input.id&&d.module===module);
+    if(index<0||!Number.isSafeInteger(input.id)||!catalog.some(m=>m.id===module&&module!=='hue'))
+      throw Error('Gerät oder Modul stimmt nicht überein. Bitte die Liste neu laden.');
+    const device=devices[index];
+    if(module==='sonos'){
+      const linked=devices.filter(d=>d.module==='audio'&&d.source.items.some(i=>i.targets.includes(device.id)));
+      if(linked.length)throw Error('Dieser Raum wird noch für Ansagen verwendet. Bitte zuerst die Ausgabegeräte ändern bei '+linked.map(d=>d.name+' (#'+d.id+')').join(', ')+'.');
+    }
+    devices.splice(index,1);
+    cfg={...cfg,lastDeviceId:Math.max(cfg.lastDeviceId||9999,device.id)};
+    if(cfg.output){
+      cfg.output=structuredClone(cfg.output);
+      for(const key of ['ids','write','hihIds'])
+        if(cfg.output[key])cfg.output[key]=cfg.output[key].filter(id=>id!==device.id);
+    }
+  }else if(input.action==='toggle'){
     const item=devices.find(d=>d.id===input.id);
     if(!item||typeof input.enabled!=='boolean')throw Error('Unbekanntes Gerät');
     item.enabled=input.enabled;
@@ -104,6 +122,7 @@ export function changeDevice(cfg,input){
       device.source=source;
       if(!source.points.some(p=>p.writable))input={...input,write:false};
     }
+    if(module==='audio')device.source=normalizeAudio(input.source,devices,current?.source);
     if(module==='sonos'){
       const source=edit?{...current.source,host:input.source?.host??current.source.host}:input.source;
       if(!localIp(source?.host)||!source.uid)throw Error('Sonos-IP prüfen.');

@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 
+export class RobotCommandError extends Error {}
 const pending=new Map();
 export function robotReply({id,result}){
   pending.get(id)?.(result);
@@ -65,7 +66,9 @@ export function createRobots(call=request){
       async function refresh(){
         const seq=++version;
         try{
+          ctx.trace?.('toBackend','Status abfragen');
           const s=await call(id,'status');
+          ctx.trace?.('fromBackend','Status erhalten');
           if(closed||seq!==version)return;
           if(!s.state||typeof s.cleaning!=='boolean')throw Error();
           const battery=Number.isFinite(s.battery)&&s.battery>=0&&s.battery<=100;
@@ -94,10 +97,11 @@ export function createRobots(call=request){
       const action=['start','dock','stop','pause'][instance]||'program';
       ctx.emit(304,1,instance);
       try{
-        await call(id,action,action==='program'?ctx.attribute.id:undefined);
+        const result=await call(id,action,action==='program'?ctx.attribute.id:undefined);
+        if(result?.rejected)throw new RobotCommandError('Roborock · '+ctx.attribute.name+' · '+result.rejected);
         ctx.issue(null);
       }catch(e){
-        ctx.issue('Auftrag nicht bestätigt. Roboterstatus, Räume und aktive Karte prüfen.');
+        ctx.issue(e instanceof RobotCommandError?e.message:'Auftrag nicht bestätigt. Roboterstatus, Räume und aktive Karte prüfen.');
         throw e;
       }finally{
         ctx.emit(304,0,instance,0,undefined,true);

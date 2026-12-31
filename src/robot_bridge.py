@@ -123,24 +123,53 @@ def zone_rect(geometry, rect):
     return [left, bottom, right, top, 1]
 
 
+async def read_rooms(v1):
+    for attempt in range(2):
+        try:
+            await asyncio.wait_for(v1.rooms.refresh(), 6)
+            rooms = room_list(v1)
+            if rooms:
+                return rooms
+        except Exception:
+            pass
+        if not attempt:
+            await asyncio.sleep(.5)
+    return {}
+
+
 async def selection(v1, plans, key):
     await v1.status.refresh()
     floor = v1.status.current_map
-    rooms, geometry, image = {}, None, None
-    with contextlib.suppress(Exception):
-        await asyncio.wait_for(v1.rooms.refresh(), 8)
-        rooms = room_list(v1)
+    rooms = await read_rooms(v1)
+    geometry, image = None, None
     if floor is not None:
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(v1.map_content.refresh(), 14)
-            g = map_geometry(v1.map_content)
-            png = v1.map_content.image_content
-            if png and len(png) <= 5000000 and g[0]*g[1] <= 16000000:
-                image = base64.b64encode(png).decode("ascii")
-                geometry = g
+        for attempt in range(2):
+            try:
+                await asyncio.wait_for(v1.map_content.refresh(), 10 if not attempt else 5)
+                g = map_geometry(v1.map_content)
+                png = v1.map_content.image_content
+                if png and len(png) <= 5000000 and g[0]*g[1] <= 16000000:
+                    image = base64.b64encode(png).decode("ascii")
+                    geometry = g
+                    break
+            except Exception:
+                pass
+            if not attempt:
+                await asyncio.sleep(.5)
     token = secrets.token_hex(16)
     plans[key] = (token, time.monotonic(), floor, rooms, geometry)
-    return dict(token=token, rooms=[dict(id=i, name=r[1]) for i, r in rooms.items()],
+    markers = {}
+    if geometry:
+        w, h, (ox, sx), (oy, sy) = geometry
+        for i, room in (getattr(v1.map_content.map_data, "rooms", None) or {}).items():
+            with contextlib.suppress(AttributeError, TypeError, ValueError, ZeroDivisionError):
+                x = room.pos_x if room.pos_x is not None else (room.x0 + room.x1) / 2
+                y = room.pos_y if room.pos_y is not None else (room.y0 + room.y1) / 2
+                px, py = round((x-ox)/sx), round((y-oy)/sy)
+                if 0 <= px < w and 0 <= py < h:
+                    markers[i] = [px, py]
+    return dict(token=token, floor=floor, geometry=geometry, markers=markers,
+                rooms=[dict(id=i, name=r[1]) for i, r in rooms.items()],
                 image=image, modes=modes(v1), current=v1.status.current_cleaning_mode_name)
 
 
@@ -159,19 +188,29 @@ async def clean_selection(v1, plans, key, msg):
         _, _, floor, rooms, geometry = plan
     await v1.status.refresh()
     if floor != v1.status.current_map:
-        return dict(problem="expired")
-    if not saving and enum(v1.status.state) not in {"idle", "charging", "charging_complete", "sleeping", "waiting_to_charge"}:
-        return dict(problem="busy")
+        return dict(problem="map" if saved else "expired")
+    if not saving:
+        state = enum(v1.status.state)
+        if state == "charger_disconnected":
+            if enum(getattr(v1.status, "error_code", None)) not in {"", "0", "none"}:
+                return dict(problem="fault")
+            if enum(getattr(v1.status, "in_cleaning", None)) not in {"", "0", "complete"}:
+                return dict(problem="busy")
+        elif state not in {"idle", "charging", "charging_complete", "sleeping", "waiting_to_charge"}:
+            return dict(problem="busy")
     scope, values, mode = msg["scope"], msg["values"], msg["mode"]
+    if saved and mode and mode not in modes(v1):
+        return dict(problem="mode")
     if not isinstance(values, list) or (mode and mode not in modes(v1)):
         raise ValueError()
     if scope == "all" and not values:
         action, params = "app_start", None
     elif scope == "rooms" and 1 <= len(values) <= 32:
-        await v1.rooms.refresh()
-        latest = room_list(v1)
+        latest = await read_rooms(v1)
+        if saved and not latest:
+            return dict(problem="no_rooms")
         if any(type(i) is not int or i not in rooms or rooms[i] != latest.get(i) for i in values) or len(set(values)) != len(values):
-            return dict(problem="expired")
+            return dict(problem="rooms" if saved else "expired")
         action, params = "app_segment_clean", [{"segments": values, "repeat": 1}]
     elif scope == "zones" and saved and 1 <= len(values) <= 5 and floor is not None:
         for rect in values:
@@ -288,6 +327,8 @@ async def main():
             timeout = 40 if msg["op"] in ("status", "code", "login", "search", "selection", "clean", "save", "program") else 10
             result = await asyncio.wait_for(bridge.run(msg), timeout)
             response = {"id": msg["id"], "result": result}
+        except asyncio.TimeoutError:
+            response = {"id": msg["id"], "result": {"problem": "timeout"}} if msg["op"] == "program" else {"id": msg["id"], "error": True}
         except Exception:
             # Never forward SDK exceptions, URLs or account data to logs or panel.
             response = {"id": msg["id"], "error": True}

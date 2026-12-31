@@ -8,6 +8,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca
     && /opt/roborock/bin/pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r /opt/requirements.txt \
     && /opt/roborock/bin/pip check \
     && /opt/roborock/bin/python -B -c "from roborock.devices.device_manager import create_device_manager; from roborock.web_api import RoborockApiClient"
+COPY src/audio-requirements.txt /opt/audio-requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libstdc++6 lame && lame --version && rm -rf /var/lib/apt/lists/* \
+    && /opt/roborock/bin/pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r /opt/audio-requirements.txt \
+    && /opt/roborock/bin/pip check \
+    && /opt/roborock/bin/python -B -c "from piper_tts import PiperVoice; from sonos_websocket import SonosWebsocket"
 FROM runtime-amd64 AS runtime-arm64
 FROM runtime-${TARGETARCH} AS bridge
 RUN if command -v apk >/dev/null; then apk add --no-cache openssl; else apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*; fi

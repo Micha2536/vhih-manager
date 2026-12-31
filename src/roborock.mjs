@@ -88,6 +88,7 @@ export function robotSetup(client=robotClient(),now=Date.now){
           if(result.problem)fail(({
             protocol:'Die Reinigungsauswahl erfordert einen Roborock mit V1-Protokoll.',
             expired:'Karte oder Auswahl geändert. Bitte neu laden.',
+            fault:'Roboter meldet einen Fehler. Bitte in der Roborock-App prüfen.',
             busy:'Roboter ist beschäftigt oder pausiert. Laufenden Auftrag zuerst beenden.',
             zone:'Zone prüfen. Jede Seite muss mindestens 50 cm lang sein.'
           })[result.problem]||'Auswahl prüfen.');
@@ -124,11 +125,24 @@ export function robotSetup(client=robotClient(),now=Date.now){
     async saveProgram(cfg,input){
       const next=structuredClone(cfg);
       const parent=next.devices.find(d=>d.id===input.nodeId&&d.module==='roborock'&&d.enabled);
-      const old=parent?.programs?.find(p=>p.id===input.id);
+      const old=parent?.programs?.find(p=>!p.deleted&&p.id===input.id);
       if(!parent||(input.id!=null&&!old))fail('Programm oder Roboter prüfen.');
+      if(input.remove===true){
+        if(!old)fail('Programm nicht gefunden.');
+        if(parent.expert){
+          const fields=parent.expert.fields.filter(f=>f.id!==old.id);
+          if(!fields.length||fields.some(f=>f.read===old.id||f.write===old.id))
+            fail('Bitte zuerst die Verknüpfungen im Expertenmodus anpassen.');
+          parent.expert.fields=fields;
+        }
+        // Never recycle a slot. The next program gets its own ID and instance.
+        parent.programs[parent.programs.indexOf(old)]={id:old.id,enabled:false,deleted:true};
+        next.revision=(cfg.revision||0)+1;
+        return next;
+      }
       const name=typeof input.name==='string'?input.name.trim():'';
       if(!name||name.length>60||/[\x00-\x1f]/.test(name)||
-        parent.programs?.some(p=>p!==old&&p.name.toLowerCase()===name.toLowerCase()))fail('Eindeutigen Programmnamen eingeben.');
+        parent.programs?.some(p=>!p.deleted&&p!==old&&p.name.toLowerCase()===name.toLowerCase()))fail('Eindeutigen Programmnamen eingeben.');
       const {program}=await this.panel('save',input,cfg);
       if(!program)fail('Auswahl neu laden.');
       if(old){
@@ -161,7 +175,16 @@ export function robotSetup(client=robotClient(),now=Date.now){
         blocked.set(parent.id,Infinity);
         try{
           const result=await client.call('program',{...program.plan,key:parent.source.key});
-          if(!result.ok)fail('Programm abgelehnt. Karte und Roboterstatus prüfen.');
+          if(!result.ok)fail(({
+            fault:'Roboter meldet einen Fehler. Bitte in der Roborock-App prüfen.',
+            busy:'Roboter ist nicht startbereit. Laufenden Auftrag und Status prüfen.',
+            map:'Aktive Karte stimmt nicht mit der gespeicherten Karte überein. Etage prüfen.',
+            rooms:'Raumzuordnung geändert. Räume neu abrufen und das bestehende Programm aktualisieren.',
+            no_rooms:'Keine Raumliste empfangen. Räume erneut abrufen.',
+            mode:'Gespeicherter Reinigungsmodus nicht verfügbar. Modus im Programm prüfen.',
+            protocol:'Roboter unterstützt diese Programmauswahl nicht.',
+            timeout:'Zeitüberschreitung. Vor einem erneuten Start den Roboterstatus prüfen.'
+          })[result.problem]||'Programm nicht bestätigt. Roboterstatus prüfen.');
           return result;
         }finally{blocked.set(parent.id,now()+4000)}
       }

@@ -35,6 +35,10 @@ export function connect(model,send,write,log=console.log) {
       const c=controls.get(row.node.id)||{};
       controls.set(row.node.id,c);
       const group=type==='grouped_light';
+      if(!group&&Array.isArray(msg.alert?.action_values)){
+        if(msg.alert.action_values.includes('breathe'))c[177]={min:1,max:1,value:0};
+        else delete c[177];
+      }
       if(typeof msg.on?.on==='boolean') c[1]={min:0,max:1,value:Number(msg.on.on)};
       if(msg.dimming){
         const min=Math.max(1,Math.ceil(msg.dimming.min_dim_level??c[2]?.min??1));
@@ -127,13 +131,15 @@ export function connect(model,send,write,log=console.log) {
     return body;
   }
 
-  async function control({nodeId,rid,type,value,values,sender}){
+  async function control({nodeId,rid,type,value,values,sender,instance=0}){
     const row=lights.get(rid);
     const range=controls.get(nodeId)?.[type];
     if(!row||row.node.id!==nodeId||row.node.state===2||row.missing||!model.online.has(nodeId))
       return {status:409,error:'Gerät ist nicht verfügbar. Bitte Liste aktualisieren.'};
-    if(![1,2,23,42].includes(type)||!range||!Number.isInteger(value)||value<range.min||value>range.max)
+    if(instance!==0||![1,2,23,42,177].includes(type)||!range||!Number.isInteger(value)||value<range.min||value>range.max)
       return {status:400,error:'Funktion oder Wert wird nicht unterstützt.'};
+    if((type===177&&values!=null)||Object.hasOwn(values||{},177))
+      return {status:400,error:'Identifikation einzeln auslösen.'};
     if(pending.has(nodeId))return {status:409,error:'Für dieses Gerät läuft bereits ein Befehl.'};
     pending.add(nodeId);
     try{
@@ -142,10 +148,12 @@ export function connect(model,send,write,log=console.log) {
       for(const [key,n] of Object.entries(values||{[type]:value})){
         const bounds=controls.get(nodeId)[key];
         if(!bounds||!Number.isInteger(n)||n<bounds.min||n>bounds.max)throw Error('Bereich');
-        Object.assign(body,lightBody(Number(key),n));
+        Object.assign(body,lightBody(Number(key),n,instance));
       }
+      for(const [key,n] of Object.entries(values||{[type]:value}))
+        log('Hue-Auftrag',nodeId,row.node.attributes.find(a=>a.type===Number(key))?.id,n,Number(key),sender||'Panel');
       await write(row.kind==='light'?'light':'grouped_light',rid,body);
-      if(sender!=='MQTT')log('Panel → Hue',nodeId,row.node.attributes.find(a=>a.type===type)?.id,value,type);
+      log('Panel → Hue',nodeId,row.node.attributes.find(a=>a.type===type)?.id,value,type,sender||'Panel');
       return {ok:true};
     }catch{
       log('Panel-Fehler',nodeId);

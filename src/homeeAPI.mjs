@@ -54,6 +54,10 @@ export default class HomeeAPI extends EventEmitter {
     const tickets=new Map();
     let connectionNumber=0;
     this.server=http.createServer((req,res)=>{
+      const peer=req.socket.remoteAddress?.replace(/^::ffff:/,'');
+      const action=req.url.split('?')[0]==='/access_token'?'Anmeldung':'HTTP-Anfrage';
+      this.emit('traffic','homeeIn',action,peer);
+      res.once('finish',()=>this.emit('traffic','homeeOut',action+' · HTTP '+res.statusCode,peer));
       if(req.method==='GET' && req.url==='/vhih-check'){
         this.emit('tool-login','Porttest erfolgreich (kein Login)');
         res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});
@@ -138,13 +142,13 @@ export default class HomeeAPI extends EventEmitter {
       ws.on('error',()=>{});
       ws.on('message',message=>{
         try {this.onWSMessage(message.toString(),ws)}
-        catch {console.warn('Unbekannte homee-Nachricht')}
+        catch {this.emit('traffic','error','Unbekannte homee-Nachricht',ws.sender?.())}
       });
     });
   }
   start(){
     this.server.on('error',err=>{console.error('homee API',err.code);process.exit(1)});
-    this.server.listen(7681,'0.0.0.0',()=>discover(this.homeeID));
+    this.server.listen(7681,'0.0.0.0',()=>discover(this.homeeID,(...args)=>this.emit('traffic',...args)));
   }
   // The text unit carries the display string in data. Keep numeric values
   // intact for the API, and never modify the shared panel/MQTT model.
@@ -192,10 +196,16 @@ export default class HomeeAPI extends EventEmitter {
     let toolData;
     for(const ws of this.wss.clients){
       if(ws.readyState!==WebSocket.OPEN)continue;
-      if(!ws.isHomeeTool){ws.send(data);continue;}
-      toolData??=JSON.stringify(toolEvent(value));
-      ws.send(toolData);
+      if(ws.isHomeeTool)toolData??=JSON.stringify(toolEvent(value));
+      const a=value.attribute;
+      this.reply(ws,ws.isHomeeTool?toolData:data,a?'Attribut':'Gerät',
+        a?.node_id??value.node?.id,a?.id,a?a.current_value:value.node?.state,a?.type);
     }
+  }
+  reply(ws,payload,label,...details){
+    // Only log allowlisted metadata. Pairing and settings contain credentials.
+    ws.send(payload);
+    this.emit('traffic','homeeOut',label,ws.sender?.(),...details);
   }
   setNodes(nodes,motionTypes=new Map(),hihFields=new Map(),plans=new Map()) {
     this.plans=plans;
@@ -213,15 +223,20 @@ export default class HomeeAPI extends EventEmitter {
     const nodes=(payload.all||payload).nodes;
     ws.send(JSON.stringify(payload),err=>{
       if(!err)this.emit('inventory-sent',query,nodes,ws.sender?.());
+      else this.emit('traffic','error','Bestand konnte nicht gesendet werden',ws.sender?.());
     });
   }
 
   onWSMessage( message, ws) {
 
     const parsed = parse(message);
+    const verb=['get','put','post','delete','ping'].includes(parsed.method)?parsed.method.toUpperCase():'Anfrage';
+    const resource=['attributes','settings','all','plans','nodes','devices'].includes(parsed.target)?parsed.target:'';
+    if(parsed.method!=='put'||parsed.target!=='attributes'||(!parsed.commands.attributes&&!parsed.parameters.ids))
+      this.emit('traffic','homeeIn',[verb,resource].filter(Boolean).join(' '),ws.sender?.(),Number(parsed.commands.nodes)||undefined);
 
     if ( parsed.method === 'ping') {
-      ws.send('pong');
+      this.reply(ws,'pong','PONG');
     }
     if ( iequals(parsed.method, 'get') ) {
       if (iequals( parsed.target, 'nodes')) {
@@ -230,10 +245,10 @@ export default class HomeeAPI extends EventEmitter {
           this.sendInventory(ws,'GET:Nodes',{nodes:this.nodesFor(ws)});
         } else {
           const node=this.nodesFor(ws).find(n=>n.id===Number(parsed.commands.nodes));
-          if(node) ws.send(JSON.stringify({node}));
+          if(node) this.reply(ws,JSON.stringify({node}),'GET nodes',node.id);
         }
       }
-      if(parsed.target==='plans')ws.send(JSON.stringify({plans:[]}));
+      if(parsed.target==='plans')this.reply(ws,JSON.stringify({plans:[]}),'GET plans');
       if ( parsed.target === 'all') {
         this.emit('GET:all', []);
         this.sendInventory(ws,'GET:all',{'all':
@@ -279,9 +294,9 @@ export default class HomeeAPI extends EventEmitter {
       }
       if ( parsed.target === 'settings') {
         this.emit('GET:settings', []);
-        ws.send(JSON.stringify( {'settings':
+        this.reply(ws,JSON.stringify( {'settings':
           new Settings(this.homeeID,this.uid),
-        } ));
+        } ),'GET settings');
       }
     }
     if ( parsed.method === 'put' ) {
@@ -331,33 +346,32 @@ export default class HomeeAPI extends EventEmitter {
         },
       };
 
-            ws.send(JSON.stringify(payload)
-              );
+            this.reply(ws,JSON.stringify(payload),'Kompatibilitätsprüfung');
           }
           if ( startPairing === '1') {
             // just echo back what homee wants to hear
-            ws.send('{' +
+            this.reply(ws,'{' +
               '    "pairing":{' +
               '        "access_token": "' + this.AccessToken + '",' +
               '        "expires": 31536000,' +
               '        "userID": 1,' +
               '        "deviceID": 1' +
               '    }' +
-              '}');
+              '}','Kopplung');
           }
         }
       }
     }
     if ( parsed.method === 'delete' ) {
       if ( parsed.target === 'devices') {
-        ws.send('{\n' +
+        this.reply(ws,'{\n' +
           '    "warning": {\n' +
           '        "code": 600,\n' +
           '        "description": "Your device got removed.",\n' +
           '        "message": "You have been logged out.",\n' +
           '        "data": {}\n' +
           '    }\n' +
-          '}');
+          '}','Abmeldung');
           ws.close(4444, 'DEVICE_DISCONNECT');
       }
     }

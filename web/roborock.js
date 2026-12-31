@@ -31,7 +31,7 @@ function robotEditor(root,source,changed){
   const selected=()=>rows.filter(r=>r.box.checked);
   function update(){
     submit.disabled=!selected().length;
-    submit.textContent=submit.disabled?'Roboter auswählen':selected().length+' übernehmen und Dienst starten';
+    submit.textContent=submit.disabled?'Roboter auswählen':selected().length+' übernehmen';
   }
   function clear(){rows=[];token=null;list.replaceChildren();update()}
   function lock(busy){
@@ -92,7 +92,7 @@ function robotEditor(root,source,changed){
     }};
 }
 
-function robotPlanner(nodeId){
+function robotPlanner(nodeId,submit,online){
   function el(tag,text,cls){
     const e=document.createElement(tag);
     if(text)e.textContent=text;
@@ -104,7 +104,61 @@ function robotPlanner(nodeId){
   const box=el('div'),notice=el('p'),reload=el('button','Auswahl neu laden');
   notice.setAttribute('role','status');
   root.append(summary,box,notice,reload);
-  let loaded=false;
+  const wrapper=el('div','','robotLibrary'),list=el('div','','robotPrograms');
+  const device=config?.modules?.find(m=>m.id==='roborock')?.devices.find(d=>d.id===nodeId);
+  const known=device?.programs||[],revision=config?.revision;
+  const names={vacuum:'Saugen',mop:'Wischen',vac_and_mop:'Saugen und Wischen',custom:'Individuell je Raum',smart_mode:'Smart'};
+  const runs=new Map();
+  let selected=null,action='new';
+  function button(title,fn){
+    const b=el('button',title);
+    b.onclick=fn;
+    return b;
+  }
+  function describe(plan){
+    const area=plan.scope==='rooms'?plan.rooms.map(r=>r[2]).join(' → '):
+      plan.scope==='zones'?plan.values.length+(plan.values.length===1?' Zone':' Zonen'):'Gesamte Wohnung';
+    return [area,names[plan.mode]||plan.mode||'Modus beibehalten',plan.scope==='all'?'Standardablauf':'1 Durchgang'].join(' · ');
+  }
+  async function openProgram(p,task){
+    if(reload.disabled)return;
+    selected=p;action=task;
+    summary.textContent=p?({view:'Vorschau',edit:'Bearbeiten',copy:'Kopie anlegen'})[task]+' · '+p.name:'Räume, Zonen und Reinigungsmodus';
+    root.open=true;
+    root.scrollIntoView({block:'nearest'});
+    await load();
+  }
+  known.forEach((p,index)=>{
+    if(p.deleted)return;
+    const row=el('section','','robotPreset'),tools=el('div','','sonosTransport');
+    const run=el('small');
+    runs.set(p.id,run);
+    const start=button('Starten',async()=>{
+      start.disabled=true;
+      try{await submit(4+index)}finally{start.disabled=!online||!p.enabled}
+    });
+    start.disabled=!online||!p.enabled;
+    const remove=button('Löschen',async()=>{
+      if(!confirm('„'+p.name+'“ löschen? Der Impulstaster entfällt. Verknüpfte Homeegramme bitte prüfen.'))return;
+      remove.disabled=true;
+      try{await window.saveRobotProgram({revision,nodeId,id:p.id,remove:true})}
+      catch(e){alert(e.message);remove.disabled=false}
+    });
+    remove.className='robotRemove';
+    tools.append(start,button('Anzeigen',()=>openProgram(p,'view')),button('Bearbeiten',()=>openProgram(p,'edit')),
+      button('Duplizieren',()=>openProgram(p,'copy')),remove);
+    row.append(el('strong',p.name+(p.enabled?'':' · Pausiert')),el('p',describe(p.plan)),run,tools);
+    list.append(row);
+  });
+  wrapper.updateRuns=(history={})=>{
+    for(const [id,label] of runs){
+      const last=history[id];
+      label.textContent=last?'Letzter Startversuch · '+new Date(last.time).toLocaleString('de-DE')+' · '+last.message:'Noch kein Startversuch protokolliert';
+    }
+  };
+  if(list.childElementCount)wrapper.append(el('strong','Reinigungsprogramme'),list,button('＋ Neues Programm',()=>openProgram(null,'new')));
+  wrapper.append(root);
+  let validUntil=0;
   async function post(action,body={}){
     const response=await fetch('/api/roborock/'+action,{method:'POST',redirect:'error',
       headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},body:JSON.stringify({nodeId,...body})});
@@ -113,16 +167,22 @@ function robotPlanner(nodeId){
     return result;
   }
   async function load(){
-    loaded=true;reload.disabled=true;box.replaceChildren();
+    validUntil=0;reload.disabled=true;box.replaceChildren();
+    if(selected)box.append(el('p',describe(selected.plan)));
     notice.textContent='Aktuelle Karte und Räume werden geladen …';
-    try{await draw(await post('selection'));notice.textContent=''}
+    try{
+      const data=await post('selection');
+      await draw(data);
+      if(data.rooms.length&&data.image)validUntil=Date.now()+590000;
+      notice.textContent='';
+    }
     catch(e){notice.textContent=e.message}
     finally{reload.disabled=false}
   }
   reload.onclick=load;
-  root.ontoggle=()=>{if(root.open&&!loaded)load()};
-  async function draw({token,rooms,image,modes,current}){
-    const names={vacuum:'Saugen',mop:'Wischen',vac_and_mop:'Saugen und Wischen',custom:'Individuell je Raum',smart_mode:'Smart'};
+  root.ontoggle=()=>{if(root.open&&!reload.disabled&&Date.now()>=validUntil)load()};
+  async function draw(data){
+    const {token,rooms,image,modes,current}=data;
     const mode=el('select'),label=el('label','Reinigungsmodus'),tabs=el('div','','sonosTransport');
     mode.add(new Option('Beibehalten'+(names[current]?' · '+names[current]:''),''));
     for(const m of modes)if(names[m])mode.add(new Option(names[m],m));
@@ -134,9 +194,45 @@ function robotPlanner(nodeId){
       try{bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(image),c=>c.charCodeAt(0))],{type:'image/png'}))}
       catch{if(scope==='zones')scope='all'}
     }
+    const plan=selected?.plan,view=action==='view';
+    const blocked=message=>{
+      box.replaceChildren(el('p',message));
+      if(action==='edit'||action==='copy'){
+        box.append(button('Bereich und Modus neu auswählen',()=>{
+          if(confirm('Die gespeicherte Auswahl für diesen Entwurf zurücksetzen? Erst Speichern ändert das Programm.'))
+            draw({...data,reset:true});
+        }));
+      }
+    };
+    if(plan&&!data.reset){
+      if(plan.floor!==data.floor)return blocked('Eine andere Karte ist aktiv. Bitte die passende Etage wählen und neu laden.');
+      scope=plan.scope;
+      if(scope==='rooms'){
+        for(const [id,,name] of plan.rooms){
+          if(!rooms.some(r=>r.id===id&&r.name===name))return blocked('Raum fehlt oder wurde umbenannt. Bitte die Auswahl prüfen.');
+          chosen.add(id);
+        }
+      }else if(scope==='zones'){
+        if(!bitmap||!data.geometry)return blocked('Aktuell ist keine kalibrierte Karte verfügbar.');
+        const [w,h,[ox,sx],[oy,sy]]=data.geometry;
+        for(const [l,b,r,t] of plan.values){
+          const xs=[(l-ox)/sx,(r-ox)/sx].sort((a,b)=>a-b);
+          const ys=[(b-oy)/sy,(t-oy)/sy].sort((a,b)=>a-b);
+          const rect=[xs[0],ys[0],xs[1],ys[1]].map(Math.round);
+          if(!rect.every(Number.isFinite)||rect[0]<0||rect[1]<0||rect[2]>w||rect[3]>h||
+            rect[2]<=rect[0]||rect[3]<=rect[1])return blocked('Zone liegt außerhalb der aktuellen Karte.');
+          zones.push(rect);
+        }
+      }
+      if(plan.mode&&!modes.includes(plan.mode)&&!view)return blocked('Gespeicherter Modus wird aktuell nicht angeboten.');
+      mode.value=plan.mode||'';
+    }
+    let redraw=()=>{};
     const choices=[['rooms','Räume',rooms.length],['zones','Zonen',bitmap],['all','Gesamte Wohnung',true]];
     function render(){
-      roomsBox.hidden=scope!=='rooms';zonesBox.hidden=scope!=='zones';
+      roomsBox.hidden=scope!=='rooms'||view;
+      zonesBox.hidden=!bitmap||scope==='all';
+      redraw();
       choices.forEach(([key],i)=>tabs.children[i].setAttribute('aria-pressed',String(scope===key)));
       start.disabled=scope==='rooms'?!chosen.size:scope==='zones'?!zones.length:false;
       start.textContent=scope==='rooms'?'Raumreinigung starten ('+chosen.size+')':
@@ -149,7 +245,7 @@ function robotPlanner(nodeId){
     }
     for(const r of rooms){
       const b=el('button',r.name);
-      b.setAttribute('aria-pressed','false');
+      b.setAttribute('aria-pressed',String(chosen.has(r.id)));
       b.onclick=()=>{
         if(chosen.has(r.id))chosen.delete(r.id);else chosen.add(r.id);
         b.setAttribute('aria-pressed',String(chosen.has(r.id)));render();
@@ -162,7 +258,21 @@ function robotPlanner(nodeId){
       canvas.setAttribute('aria-label','Reinigungszonen auf der aktiven Karte aufziehen');
       let origin,pointer;
       function paint(draft){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
         ctx.drawImage(bitmap,0,0);
+        if(scope==='rooms'){
+          const radius=Math.max(9,canvas.width/42);
+          ctx.font='bold '+radius+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+          let n=0;
+          for(const id of chosen){
+            n++;
+            const pos=data.markers?.[id];
+            if(!pos)continue;
+            ctx.fillStyle='#5033d9';ctx.beginPath();ctx.arc(...pos,radius,0,Math.PI*2);ctx.fill();
+            ctx.fillStyle='white';ctx.fillText(String(n),...pos);
+          }
+          return;
+        }
         ctx.fillStyle='rgba(87,66,223,.27)';ctx.strokeStyle='#4225da';ctx.lineWidth=Math.max(1,canvas.width/250);
         for(const [x,y,u,v] of draft?[...zones,draft]:zones){
           ctx.fillRect(x,y,u-x,v-y);ctx.strokeRect(x,y,u-x,v-y);
@@ -178,7 +288,7 @@ function robotPlanner(nodeId){
         return [Math.min(x,a),Math.min(y,b),Math.max(x,a),Math.max(y,b)];
       }
       canvas.onpointerdown=e=>{
-        if(e.button||origin||zones.length>=5)return;
+        if(view||scope!=='zones'||e.button||origin||zones.length>=5)return;
         canvas.setPointerCapture(e.pointerId);pointer=e.pointerId;origin=point(e);
       };
       canvas.onpointermove=e=>{if(origin&&e.pointerId===pointer)paint(rect(e))};
@@ -190,33 +300,37 @@ function robotPlanner(nodeId){
       };
       canvas.onlostpointercapture=e=>{if(e.pointerId===pointer){origin=null;paint()}};
       undo.onclick=()=>{zones.pop();paint();render()};
-      paint();
-      zonesBox.append(el('p','Auf der Karte bis zu fünf Rechtecke aufziehen. Mindestgröße je Zone 50 × 50 cm.'),canvas,undo);
+      const help=el('p');
+      redraw=()=>{
+        undo.hidden=view||scope!=='zones';
+        canvas.style.touchAction=view||scope!=='zones'?'auto':'none';
+        canvas.style.cursor=view||scope!=='zones'?'default':'crosshair';
+        help.textContent=scope==='rooms'?[...chosen].map((id,i)=>(i+1)+'. '+rooms.find(r=>r.id===id).name+
+          (data.markers?.[id]?'':' (ohne Kartenposition)')).join(' · '):
+          view?'Gespeicherte Zonen':'Bis zu fünf Rechtecke aufziehen. Mindestgröße je Zone 50 × 50 cm.';
+        canvas.setAttribute('aria-label',help.textContent||'Aktuelle Karte');
+        paint();
+      };
+      zonesBox.append(help,canvas,undo);
     }
-    const preset=el('details'),save=el('button','Programm speichern und Dienst neu starten');
-    const edit=el('select'),name=el('input');
-    const rev=config.revision;
-    const known=config.modules.find(m=>m.id==='roborock').devices.find(d=>d.id===nodeId)?.programs||[];
-    preset.append(el('summary','Als Reinigungsprogramm speichern'));
-    const add=(text,control)=>{
-      const label=el('label',text);label.append(control);preset.append(label);
-    };
-    edit.add(new Option('Neues Programm',''));
-    for(const d of known)edit.add(new Option('Ersetzen · '+d.name,d.id));
-    if(known.length)add('Programm',edit);
+    const preset=el('details'),save=el('button','Programm speichern');
+    const name=el('input'),editing=action==='edit';
+    preset.open=!!selected;
+    preset.append(el('summary',editing?'Programm aktualisieren':'Als Reinigungsprogramm speichern'));
     name.maxLength=60;name.placeholder='z. B. Küche saugen';
-    add('Programmname',name);
-    edit.onchange=()=>{name.value=known.find(d=>d.id===Number(edit.value))?.name||''};
-    preset.append(el('p','Speichert einen Impulstaster am Roboter. Die Anbindung folgt dem Roboter. Beim Speichern startet keine Reinigung.'),save);
+    name.value=selected?(editing?selected.name:(selected.name.slice(0,52)+' – Kopie')):'';
+    const nameLabel=el('label','Programmname');
+    nameLabel.append(name);
+    preset.append(nameLabel,el('p',editing?'Taster-ID und Verknüpfungen bleiben erhalten. Speichern startet keine Reinigung.':'Erstellt einen neuen Impulstaster am Roboter. Speichern startet keine Reinigung.'),save);
     save.onclick=async()=>{
       if(start.disabled||!name.value.trim()){notice.textContent='Bereich auswählen und Programmnamen eingeben.';return}
-      if(edit.value&&!confirm('Programm durch die aktuelle Auswahl ersetzen? ID und Verknüpfungen bleiben erhalten.'))return;
-      const request={revision:rev,nodeId,token,scope,mode:mode.value,values:scope==='rooms'?[...chosen]:scope==='zones'?zones:[],
-        id:edit.value?Number(edit.value):null,name:name.value.trim()};
+      if(editing&&!confirm('„'+selected.name+'“ mit dieser Auswahl aktualisieren?'))return;
+      const request={revision,nodeId,token,scope,mode:mode.value,values:scope==='rooms'?[...chosen]:scope==='zones'?zones:[],
+        id:editing?selected.id:null,name:name.value.trim()};
       box.inert=true;reload.disabled=true;notice.textContent='Programm wird gespeichert …';
       try{
         await window.saveRobotProgram(request);
-        box.replaceChildren();notice.textContent='Programm gespeichert. Die Geräteliste wird aktualisiert.';
+        validUntil=0;box.replaceChildren();notice.textContent='Programm gespeichert. Die Geräteliste wird aktualisiert.';
       }catch(e){notice.textContent=e.message}
       finally{box.inert=false;reload.disabled=false}
     };
@@ -224,17 +338,25 @@ function robotPlanner(nodeId){
       if(start.disabled)return;
       const values=scope==='rooms'?[...chosen]:scope==='zones'?zones:[];
       const request={token,scope,values,mode:mode.value};
-      box.replaceChildren();reload.disabled=true;notice.textContent='Auftrag wird gesendet …';
+      validUntil=0;box.replaceChildren();reload.disabled=true;notice.textContent='Auftrag wird gesendet …';
       try{
         await post('clean',request);
         notice.textContent='Auftrag gesendet. Der Roboter meldet seinen Status separat.';
       }catch(e){notice.textContent=e.message}
       finally{reload.disabled=false}
     };
+    if(view){
+      if(!bitmap||scope==='all')box.append(el('p',scope==='all'?'Das Programm reinigt die gesamte Wohnung.':'Keine Kartenansicht verfügbar.'));
+      box.append(zonesBox,button('Programm bearbeiten',()=>openProgram(selected,'edit')));
+      render();
+      return;
+    }
     box.append(tabs);
     if(!rooms.length||!bitmap)box.append(el('p',[!rooms.length?'Keine Räume gemeldet.':'',!bitmap?'Keine kalibrierte Karte verfügbar.':''].join(' ')));
-    box.append(roomsBox,zonesBox,label,el('p','Ein gewählter Modus kann am Roboter aktiv bleiben.'),start,preset);
+    box.append(roomsBox,zonesBox,label,el('p','Ein gewählter Modus kann am Roboter aktiv bleiben.'));
+    if(!selected)box.append(start);
+    box.append(preset);
     render();
   }
-  return root;
+  return wrapper;
 }

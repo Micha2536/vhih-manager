@@ -92,7 +92,7 @@ window.boschEditor=function boschEditor(root,source,changed,editing){
   const selected=()=>rows.filter(r=>r.box.checked);
   function refresh(){
     submit.disabled=!selected().length;
-    submit.textContent=submit.disabled?'Geräte auswählen':selected().length+' übernehmen und Dienst starten';
+    submit.textContent=submit.disabled?'Geräte auswählen':selected().length+' übernehmen';
     changed();
   }
   function reset(){

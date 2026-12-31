@@ -9,3 +9,5 @@
 !web/*.svg
 !src/robot_bridge.py
 !src/roborock-requirements.txt
+!src/audio_bridge.py
+!src/audio-requirements.txt

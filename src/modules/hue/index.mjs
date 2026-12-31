@@ -20,7 +20,8 @@ export async function discover({config,send,monitor,log}){
   const base=prepare();
   const hue=client(config);
   let data;
-  try { data=await hue.snapshot(); }
+  monitor.record('toBackend','Hue · Bestand anfordern');
+  try { data=await hue.snapshot(); monitor.record('fromBackend','Hue · Bestand erhalten'); }
   catch(e) {
     monitor.failure('Hue-Verbindung',e);
     if(!config.devices?.some(d=>d.enabled))throw e;
@@ -46,9 +47,23 @@ export async function discover({config,send,monitor,log}){
   const model=reconcile(base,data);
   for (const warning of model.warnings) log(warning);
 
+  const owners=new Map();
+  for(const entry of model.entries){
+    owners.set(entry.rid,entry.node.id);
+    for(const pin of Object.values(entry.pins||{}))owners.set(pin,entry.node.id);
+  }
   let source='event';
   const runtime=connect(model,(value,origin)=>send(value,origin==='local'?'local':source),
-    hue.put,(...args)=>{log(...args.slice(0,4));monitor.report(...args)});
+    hue.put,(action,id,attr,value,type,sender)=>{
+      if(action==='homee → Hue'||action==='Hue-Auftrag'){
+        monitor.record('toModule','Befehl · Hue',id,attr,value,type,sender);
+        monitor.record('toBackend','Befehl · Hue',id,attr,value,type,sender);
+      }else if(action==='Hue akzeptiert'||action==='Panel → Hue'){
+        const aid=action==='Hue akzeptiert'?id:attr;
+        monitor.traffic('fromBackend','Hue · Auftrag angenommen',sender,action==='Hue akzeptiert'?undefined:id,aid);
+        monitor.traffic('fromModule','Hue · Auftrag angenommen',sender,action==='Hue akzeptiert'?undefined:id,aid);
+      }else monitor.report(action,id,attr,value,type,sender);
+    });
   const refresh=['light','grouped_light','zigbee_connectivity','motion','device_power','light_level','temperature'];
   for (const kind of refresh) for (const item of data[kind]) runtime.event(item,false,false);
   const nodes=model.entries.map(e=>e.node);
@@ -104,6 +119,7 @@ export async function discover({config,send,monitor,log}){
           for (const item of event.data) {
             if (!item || !item.id) continue;
             revisions.set(item.id,(revisions.get(item.id)||0)+1);
+            monitor.record('fromBackend','Hue · Ereignis',owners.get(item.id)??model.zigbee.get(item.id));
             runtime.event(item);
           }
         }

@@ -25,6 +25,7 @@ function update(ctx,v){
   }
 }
 function attach(ctx,node){
+  ctx.trace?.('fromBackend','Z-Wave · Geräteabgleich');
   const source=ctx.device.source;
   if(!node||node.isControllerNode||node.nodeId!==source.nodeId||node.ready===false){
     ctx.online(false,'Z-Wave · Gerät fehlt oder Interview läuft.');
@@ -51,6 +52,7 @@ export function createWave(connect=connectWave,retry=5000){
       g={contexts:new Map(),attached:new Set()};
       gateways.set(id,g);
     }
+    ctx.trace?.('toBackend','Z-Wave · Gerät anmelden');
     g.contexts.set(s.nodeId,ctx);
     function run(){
       g.session=connect(s,{
@@ -62,6 +64,7 @@ export function createWave(connect=connectWave,retry=5000){
         event(e){
           const nodeId=e.nodeId??e.node?.nodeId,c=g.contexts.get(nodeId);
           if(!c)return;
+          c.trace?.('fromBackend','Z-Wave · Ereignis');
           if(e.source==='controller'&&e.event==='node removed'){
             g.attached.delete(nodeId);c.online(false,'Z-Wave · Gerät entfernt.');return;
           }

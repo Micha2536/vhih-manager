@@ -6,19 +6,22 @@
 <meta name="referrer" content="no-referrer">
 <title>vHiH Manager · Module</title>
 <link rel="stylesheet" href="panel.css">
-<script src="panel.js?v=5" defer></script>
+<script src="panel.js?v=752" defer></script>
 <link rel="stylesheet" href="monitor.css?v=4">
-<script src="monitor.js?v=8" defer></script>
-<link rel="stylesheet" href="manager.css">
+<link rel="stylesheet" href="automations.css?v=770">
+<script src="automations.js?v=770" defer></script>
+<script src="monitor.js?v=770" defer></script>
+<link rel="stylesheet" href="manager.css?v=754">
 <script src="modbus.js" defer></script>
-<script type="module" src="bosch.js"></script>
-<script src="roborock.js" defer></script>
-<script src="homeconnect.js" defer></script>
-<script src="zwave.js" defer></script>
-<script src="sonos.js" defer></script>
-<script src="sources.js" defer></script>
-<script src="expert.js?v=733" defer></script>
-<script src="manager.js" defer></script>
+<script type="module" src="bosch.js?v=752"></script>
+<script src="audio.js?v=750" defer></script>
+<script src="roborock.js?v=752" defer></script>
+<script src="homeconnect.js?v=752" defer></script>
+<script src="zwave.js?v=752" defer></script>
+<script src="sonos.js?v=752" defer></script>
+<script src="sources.js?v=748" defer></script>
+<script src="expert.js?v=752" defer></script>
+<script src="manager.js?v=752" defer></script>
 </head>
 <body>
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -60,30 +63,42 @@
 <button aria-pressed="true" data-view="modules">Module</button>
 <button aria-pressed="false" data-view="settings">Hue</button>
 <button aria-pressed="false" data-view="devices">Geräte <span id="nodeCount"></span></button>
+<button aria-pressed="false" data-view="automations">Automationen</button>
 <button aria-pressed="false" data-view="output">Anbindung</button>
-<button aria-pressed="false" data-view="events">Live-Log</button>
-<button aria-pressed="false" data-view="status">Diagnose <span id="warnCount"></span></button>
+<button aria-pressed="false" data-view="events">Live-Log <span id="warnCount"></span></button>
 </nav>
 <p id="unavailable" hidden role="status">Die Bridge liefert keine Live-Daten. Dienst prüfen.</p>
+<section id="automations" hidden></section>
 <section class="card section" id="devices" hidden>
 <div class="toolrow"><div><h2>Geräteübersicht</h2><p id="deviceCount"></p></div>
 <div class="filters"><input type="search" id="deviceSearch" placeholder="Name, ID oder UUID" aria-label="Geräte suchen"><select id="deviceFilter" aria-label="Geräte filtern">
-<option value="">Alle Geräte</option><option value="hue">Philips Hue</option><option value="roborock">Roborock</option><option value="homeconnect">Bosch Home Connect</option><option value="zwave">Z-Wave JS UI</option><option value="sonos">Sonos</option><option value="bosch">Bosch Smart Home</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlichter</option><option value="light">Lichter</option><option value="room">Räume</option><option value="zone">Zonen</option><option value="device">Sensoren und Taster</option><option value="relative_rotary">Drehregler</option><option value="problem">Fehlend oder unerreichbar</option></select></div></div>
+<option value="">Alle Geräte</option><option value="hue">Philips Hue</option><option value="audio">Sprachausgabe &amp; Audio</option><option value="roborock">Roborock</option><option value="homeconnect">Bosch Home Connect</option><option value="zwave">Z-Wave JS UI</option><option value="sonos">Sonos</option><option value="bosch">Bosch Smart Home</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlichter</option><option value="light">Lichter</option><option value="room">Räume</option><option value="zone">Zonen</option><option value="device">Sensoren und Taster</option><option value="relative_rotary">Drehregler</option><option value="problem">Fehlend oder unerreichbar</option></select></div></div>
 <div id="deviceList"></div>
 </section>
-<section class="card section" id="events" hidden>
-<div class="toolrow"><div><h2>Live-Log</h2><p>Die letzten 300 Meldungen seit dem Dienststart</p></div>
-<div class="filters"><input type="search" id="logSearch" placeholder="Name, IP oder WS-ID" aria-label="Log durchsuchen"><select id="logFilter" aria-label="Richtung">
-<option value="">Alle Meldungen</option><option value="module">Module</option><option value="panel">Panel → Hue</option><option value="out">homee → Hue</option><option value="in">Hue → homee</option><option value="ack">Hue bestätigt</option><option value="hue">Hue ohne Client</option><option value="system">System</option><option value="error">Fehler</option></select>
-<button id="pause">Pausieren</button></div></div>
-<div id="logList"></div>
-</section>
-<section class="grid section" id="status" hidden>
-<div class="toolCard"><a href="http://homee-tool.de/" rel="noopener noreferrer" target="_blank">homee-Tool öffnen ↗</a></div>
-<div class="card"><h2>Diagnose</h2><p id="diagSummary">Warte auf die Bridge …</p><div id="issues"></div><p><a id="portCheck" target="_blank" rel="noopener noreferrer">homee-Port 7681 testen ↗</a></p></div>
-<div class="card backup"><span class="tile"><svg class="i"><use href="#layers"/></svg></span><h2>Hue-Zuordnungen sichern</h2>
-<p>Der Download enthält den letzten beim Start gespeicherten Bestand mit Geräte-IDs, Attributen und Hue-Zuordnungen. Zugangsdaten und homee-Backups sind nicht enthalten.</p>
+<section class="section" id="events" hidden>
+<details class="card" id="status">
+<summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#chip"/></svg></span>
+<strong>Diagnose</strong><span id="diagBrief">Warte auf den Dienst …</span>
+<svg class="i" aria-hidden="true"><use href="#arrow"/></svg></summary>
+<div class="diagnosticBody">
+<div><h2>Systemstatus</h2><p id="diagSummary"></p>
+<div id="issues"></div>
+<div class="diagLinks"><div class="toolCard"><a href="http://homee-tool.de/" rel="noopener noreferrer" target="_blank">homee-Tool öffnen ↗</a></div>
+<a id="portCheck" target="_blank" rel="noopener noreferrer">homee-Port 7681 testen ↗</a></div>
+</div>
+<div><h2>Hue-Zuordnungen sichern</h2>
+<p>Die JSON-Datei enthält Geräte-IDs, Attribute und Hue-Zuordnungen vom letzten Start. Zugangsdaten und homee-Backups sind nicht enthalten.</p>
 <button id="download" class="primary" disabled>JSON herunterladen</button><p id="downloadNote" role="status"></p></div>
+</div>
+</details>
+<div class="card">
+<div class="toolrow"><div><h2>Live-Log</h2><p>Letzte 24 Stunden · Neueste zuerst</p></div>
+<div class="filters"><input type="search" id="logSearch" maxlength="100" placeholder="Gerät, ID oder Meldung" aria-label="Log durchsuchen"><select id="logFilter" aria-label="Richtung">
+<option value="">Alle Richtungen</option></select>
+<button id="pause">Pausieren</button></div></div>
+<p id="logNotice" role="status" hidden></p>
+<div id="logList"></div>
+<div class="logPages" hidden><button id="newer">← Neuere</button><span id="logPage"></span><button id="older">Ältere →</button></div></div>
 </section>
 <section id="output" class="card section" hidden>
 <div class="toolrow"><div><h2>Geräte an homee übergeben</h2><p>Im Parallelbetrieb wählst du den Verbindungsweg für jedes Gerät einzeln.</p></div><span class="badge" id="currentMode"></span></div>
@@ -137,13 +152,13 @@
 <button data-action="stop" class="danger" disabled><svg class="i"><use href="#stop"/></svg>Stoppen</button>
 </div>
 </section>
-<footer><span id="hint">Geänderte Einstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 7.33</span></footer>
+<footer><span id="hint">Geänderte Hue-Grundeinstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 7.70</span></footer>
 </main>
 <dialog id="dialog" aria-labelledby="title"><h2 id="title"></h2><p id="question"></p><form method="dialog"><button value="no">Abbrechen</button><button value="yes" id="yes" class="primary">Bestätigen</button></form></dialog>
 <dialog id="deviceEditor" aria-labelledby="editorTitle">
 <form id="newDevice">
 <div class="toolrow"><h2 id="editorTitle">Gerät anlegen</h2><button class="icon" type="button" aria-label="Schließen" id="cancelEditor">×</button></div>
-<label>Modul<select name="module" id="provider"><option value="hue" hidden disabled>Philips Hue</option><option value="roborock">Roborock</option><option value="homeconnect">Bosch Home Connect</option><option value="zwave">Z-Wave JS UI</option><option value="sonos">Sonos</option><option value="bosch">Bosch Smart Home</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlicht</option></select></label>
+<label>Modul<select name="module" id="provider"><option value="hue" hidden disabled>Philips Hue</option><option value="audio">Sprachausgabe &amp; Audio</option><option value="roborock">Roborock</option><option value="homeconnect">Bosch Home Connect</option><option value="zwave">Z-Wave JS UI</option><option value="sonos">Sonos</option><option value="bosch">Bosch Smart Home</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlicht</option></select></label>
 <label>Gerätename<input name="name" maxlength="60" placeholder="z. B. Leselampe" required></label>
 <div id="shellyFields">
 <div class="scanButtons"><button id="scan" type="button">Shellys suchen</button><button type="button" id="probe">IP prüfen</button></div>
@@ -158,8 +173,9 @@
 <label id="writeOption" class="row"><span>Steuerung per MQTT erlauben</span><input name="allow" type="checkbox" role="switch"></label>
 <div class="explain" id="effect"></div>
 <p id="formError" role="alert"></p>
-<button type="submit" class="primary">Anlegen und Dienst starten</button>
+<button type="submit" class="primary">Gerät anlegen</button>
 <button type="submit" id="customDevice">vHiH-Expertenmodus →</button>
+<button type="button" class="deleteDevice" id="deleteDevice" hidden>Gerät löschen</button>
 </form>
 </dialog>
 </body></html>

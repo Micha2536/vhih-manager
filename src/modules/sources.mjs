@@ -172,7 +172,11 @@ export function credentials(key){
 export function poll(ctx,seconds,refresh){
   let timer,stopped=false;
   async function run(){
-    try{await ctx.enqueue(()=>refresh(ctx))}
+    try{await ctx.enqueue(async()=>{
+      ctx.trace?.('toBackend','Status abfragen');
+      await refresh(ctx);
+      ctx.trace?.('fromBackend','Status abgerufen');
+    })}
     catch(error){
       const hints={sonos:'Sonos · Lautsprecher, IP, Gruppenkoordinator und TCP 1400 prüfen.',bosch:'Bosch · Verbindung und Kopplung prüfen.',modbus:'Modbus TCP · Verbindung, Register und Wertebereich prüfen.',
         motionblinds:'MotionBlinds · Schlüssel, Motor-MAC und UDP-Verbindung prüfen.',

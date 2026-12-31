@@ -3,8 +3,9 @@
 function sourceEditor(module,source,changed,editing){
   const root=$('sourceFields');
   root.replaceChildren();
-  root.hidden=!['roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt','motionblinds','velux'].includes(module);
+  root.hidden=!['audio','roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt','motionblinds','velux'].includes(module);
   if(root.hidden)return null;
+  if(module==='audio')return audioEditor(root,source,editing?.id);
   if(module==='roborock')return robotEditor(root,source,changed);
   if(module==='homeconnect')return applianceEditor(root,source);
   if(module==='zwave')return waveEditor(root,source,changed);

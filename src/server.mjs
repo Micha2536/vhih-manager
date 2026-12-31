@@ -1,3 +1,7 @@
+import {sonosEvents} from './sonos-events.mjs';
+import {audioWebhook} from './audio-webhook.mjs';
+import {audioService} from './audio.mjs';
+import {AudioError} from './modules/audio.mjs';
 import {robotSetup,RobotError} from './roborock.mjs';
 import * as catalog from './homee-catalog.mjs';
 import {wavePair} from './zwave-pair.mjs';
@@ -14,6 +18,7 @@ import {waveSetup} from './zwave-setup.mjs';
 import {WaveError} from './modules/zwave-client.mjs';
 import {sonosSetup} from './sonos-setup.mjs';
 import {SonosError} from './modules/sonos.mjs';
+import {batteryUpdate} from './modules/bosch-fields.mjs';
 import {boschSetup} from './bosch-setup.mjs';
 import {BoschError} from './modules/bosch-client.mjs';
 import {veluxSetup} from './velux-setup.mjs';
@@ -27,14 +32,22 @@ import http from 'node:http';
 import fs from 'node:fs';
 import {fork} from 'node:child_process';
 import {once} from 'node:events';
-import {init,save,read,stateFile,equal,localIp} from './storage.mjs';
+import {atomic,dir,init,save,read,stateFile,equal,localIp} from './storage.mjs';
 import {pair} from './modules/hue/pair.mjs';
 
 import {checkHomeePorts} from './ports.mjs';
 
 import {withdraw} from './outputs/mqtt.mjs';
+import {eventLog} from './event-log.mjs';
 const {config,creds,identity}=init();
+const journal=eventLog(dir+'/live-log.sqlite');
+function trace(direction,text,id,kind){
+  const device=config.devices?.find(d=>d.id===id);
+  journal.append({direction,text,id:device?.id,name:device?.name,kind:device?.module||kind});
+}
 const port=Number(process.env.PANEL_PORT||8100);
+const audio=audioService(config,port,{trace});
+const hook=audioWebhook(config,workerRequest,()=>busy);
 const robots=robotSetup(),appliances=homeConnect(),zui=waveHost();
 const zwave=waveSetup(),manageWave=wavePair(zwave.invalidate),bosch=boschSetup(),sonos=sonosSetup();
 let boschScanning=false;
@@ -42,30 +55,80 @@ const motion=motionSetup(),velux=veluxSetup();
 let searching,scanning=false,veluxScanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
 const waiting=new Map();
-const files={'/roborock.js':'text/javascript','/homeconnect.js':'text/javascript','/expert.js':'text/javascript','/zwave.js':'text/javascript','/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
+const sonosSubscriptions=sonosEvents({port:()=>server.address().port,trace,
+  deliver:command=>{
+    if(child?.connected)child.send({view:'sonos-event',command},()=>{});
+  }});
+const files={'/automations.js':'text/javascript','/automations.css':'text/css','/audio.js':'text/javascript','/roborock.js':'text/javascript','/homeconnect.js':'text/javascript','/expert.js':'text/javascript','/zwave.js':'text/javascript','/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
   '/panel.css':'text/css','/monitor.css':'text/css','/bridge.svg':'image/svg+xml'};
 const basic='Basic '+Buffer.from('admin:'+creds.admin).toString('base64');
 
+const historyFile=dir+'/robot-runs.json';
+let robotRuns={};
+try{if(fs.existsSync(historyFile))robotRuns=read(historyFile)}catch{console.warn('Roborock-Verlauf nicht lesbar.')}
+function recordRun(robot,message){
+  if(robot.action!=='program'||!Number.isSafeInteger(robot.programId))return;
+  const ids=new Set(config.devices?.flatMap(d=>d.programs?.filter(p=>!p.deleted).map(p=>p.id)||[]));
+  if(!ids.has(robot.programId))return;
+  robotRuns[robot.programId]={time:Date.now(),message};
+  for(const key of Object.keys(robotRuns))if(!ids.has(Number(key)))delete robotRuns[key];
+  try{atomic(historyFile,JSON.stringify(robotRuns))}catch{console.warn('Roborock-Verlauf nicht gespeichert.')}
+}
 function start(){
   if(child||!runnable(config))return;
   clearTimeout(retry);
   wanted=true;
-  const proc=fork(new URL('./worker.mjs',import.meta.url),[],{execArgv:[]});
+  const proc=fork(new URL('./worker.mjs',import.meta.url),[],{execArgv:[],env:{...process.env,VHIH_LOG_IPC:'1'}});
   child=proc;
-  const session=new AbortController();
-  proc.once('exit',()=>session.abort());
-  proc.on('message',({id,data,watch,robot})=>{
+  const watches=new Map();
+  proc.once('exit',()=>{sonosSubscriptions.close();for(const w of watches.values())w.abort()});
+  proc.on('message',({id,data,watch,robot,audio:job,event,sonosWatch,boschBatteries})=>{
+    if(boschBatteries){
+      const upgrade=()=>{
+        if(child!==proc||!wanted||!proc.connected)return;
+        if(busy){setTimeout(upgrade,1000).unref();return}
+        const update=batteryUpdate(config,boschBatteries.host,boschBatteries.ids);
+        if(!update)return;
+        busy=true;
+        updateDevices(update.next,[]).then(()=>trace('system','Bosch · Batteriestatus ergänzt · '+update.added,undefined,'bosch'))
+          .catch(()=>trace('error','Bosch · Batteriestatus konnte nicht ergänzt werden',undefined,'bosch'))
+          .finally(()=>{busy=false});
+      };
+      upgrade();
+      return;
+    }
+    if(sonosWatch)return sonosSubscriptions.watch(sonosWatch);
+    if(event)return journal.append(event);
+    if(job){
+      const reply=error=>{if(proc.connected)proc.send({view:'audio',command:{id:job.id,error}},()=>{})};
+      audio.trigger(job).then(()=>reply(null),e=>reply(e instanceof AudioError?e.message:'Durchsage fehlgeschlagen.'));
+      return;
+    }
     if(robot){
       const reply=result=>{if(proc.connected)proc.send({view:'robot',command:{id:robot.id,result}},()=>{})};
-      robots.execute(config,robot).then(reply,()=>reply(null));
+      robots.execute(config,robot).then(result=>{
+        reply(result);
+        recordRun(robot,'Startbefehl angenommen');
+      },e=>{
+        const message=e instanceof RobotError?e.message:'Keine Bestätigung. Roboterstatus prüfen.';
+        reply(robot.action==='program'?{rejected:message}:null);
+        recordRun(robot,message);
+      });
       return;
     }
     if(!watch)return waiting.get(id)?.(data);
-    for(const d of config.devices||[]){
-      if(!d.enabled||d.module!=='homeconnect')continue;
+    const active=(config.devices||[]).filter(d=>d.enabled&&d.module==='homeconnect');
+    for(const [id,w] of watches)if(!active.some(d=>d.source.haId===id&&JSON.stringify(d.source)===w.key)){
+      w.abort();watches.delete(id);
+    }
+    for(const d of active){
       const {haId}=d.source;
+      if(watches.has(haId))continue;
+      const session=new AbortController();
+      session.key=JSON.stringify(d.source);
+      watches.set(haId,session);
       appliances.watch(haId,session.signal,state=>{
-        if(proc.connected)proc.send({view:'appliance',command:{haId,state}},()=>{});
+        if(!session.signal.aborted&&proc.connected)proc.send({view:'appliance',command:{haId,state}},()=>{});
       }).catch(()=>console.error('Home Connect · Überwachung unterbrochen'));
     }
   });
@@ -86,12 +149,35 @@ async function stop(){
   const timeout=setTimeout(()=>proc.kill('SIGKILL'),4000);
   try{await exited}finally{clearTimeout(timeout)}
 }
+// Withdraw retained topics only after the running publisher has detached them.
+async function updateDevices(next,removed,commit){
+  const running=wanted;
+  let live=child?.connected;
+  if(live&&removed.length)live=await workerRequest('detach',removed);
+  if(!live)await stop();
+  try{
+    if(removed.length){
+      await withdraw(config.output,identity.uid,removed);
+      for(const id of removed)trace('mqttOut','Discovery abgemeldet',id);
+    }
+    if(commit)commit(save);else save(next);
+  }catch(e){
+    if(live&&removed.length&&!await workerRequest('reload'))await stop();
+    if(running)start();
+    throw e;
+  }
+  Object.assign(config,next);
+  if(live&&await workerRequest('reload'))return 'live';
+  if(live)await stop();
+  if(runnable(config))start();
+  return !runnable(config)?'stopped':running?'restart':'started';
+}
 function workerRequest(view,command){
   if(!child?.connected||waiting.size>=32)return Promise.resolve(null);
   return new Promise(resolve=>{
     const id=++seq;
     const finish=data=>{clearTimeout(timer);waiting.delete(id);resolve(data)};
-    const timer=setTimeout(()=>finish(null),command?.rid?.startsWith('roborock-')?51000:view==='velux-search'?45000:command?15000:3000);
+    const timer=setTimeout(()=>finish(null),command?.rid?.startsWith('audio-')?63000:command?.rid?.startsWith('roborock-')?51000:view==='velux-search'?45000:command?15000:3000);
     waiting.set(id,finish);
     child.send({id,view,command},err=>{if(err)finish(null)});
   });
@@ -108,7 +194,18 @@ async function api(req,res){
   const error=(message,status=400)=>json({error:message},status);
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+  if(req.url.startsWith('/sonos/events/'))return sonosSubscriptions.notify(req,res);
+  if(req.url.startsWith('/hook/tts/')){
+    trace('panel','Webhook · Text empfangen',null,'audio');
+    res.once('finish',()=>trace(res.statusCode>=400?'error':'fromModule','Webhook · HTTP '+res.statusCode,null,'audio'));
+    return hook(req,json);
+  }
+  if(req.url.startsWith('/clip/')&&audio.serve(req,res)){
+    trace('fromBackend','Lautsprecher · Audioabruf',null,'audio');
+    res.once('finish',()=>trace('toBackend','Audiodatei · HTTP '+res.statusCode,null,'audio'));
+    return;
+  }
   if(req.url==='/health')return json({ok:true});
   if(!equal(req.headers.authorization||'',basic)){
     res.setHeader('WWW-Authenticate','Basic realm="vHiH Manager"');
@@ -125,6 +222,15 @@ async function api(req,res){
   if(req.method==='GET' && path==='/api/config')return json(publicConfig());
   if(req.headers['x-hue-panel']!=='1'||(req.headers['sec-fetch-site']||'same-origin')!=='same-origin')
     return error('Anfrage abgelehnt',403);
+  if(req.method==='GET'&&path==='/api/audio/hooks'){
+    const ip=req.socket.localAddress?.replace(/^::ffff:/,'');
+    return json({...hook.status(),lan:localIp(ip)?'http://'+ip+':'+req.socket.localPort:''});
+  }
+  if(req.method==='GET'&&path==='/api/audio')return json(audio.status());
+  if(req.method==='POST'&&path==='/api/audio/upload'){
+    try{return json(await audio.upload(req,url.searchParams.get('name')))}
+    catch(e){return error(e instanceof AudioError?e.message:'Upload fehlgeschlagen.')}
+  }
   if(req.method==='GET'&&path==='/api/mqtt/profiles')return json({templates:mqttTemplates,profiles,types:busTypes});
   if(req.method==='GET'&&path==='/api/modbus/profiles')return json({templates,profiles,formats,types:busTypes});
   if(req.method==='GET' && path==='/api/shelly/search'){
@@ -142,26 +248,66 @@ async function api(req,res){
     const view=url.searchParams.get('view');
     if(view==='backup' && fs.existsSync(stateFile))return json(read(stateFile));
     if(!['status','devices','events'].includes(view))return error('Ansicht fehlt',404);
+    if(view==='events'){
+      const status=await workerRequest('status');
+      return json({...status,status,...journal.page(url.searchParams)});
+    }
     const data=await workerRequest(view);
+    if(data&&view==='devices'){
+      for(const row of data.devices||[])if(row.kind==='roborock'){
+        const programs=config.devices.find(d=>d.id===row.id)?.programs||[];
+        row.runs=Object.fromEntries(programs.filter(p=>!p.deleted&&robotRuns[p.id]).map(p=>[p.id,robotRuns[p.id]]));
+      }
+    }
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/roborock/selection','/api/roborock/clean','/api/roborock/code','/api/roborock/login','/api/roborock/search','/api/homeconnect/pair','/api/homeconnect/search','/api/zwave/install','/api/zwave/manage','/api/zwave/search','/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/automations','/api/audio/probe','/api/audio/preview','/api/audio/install','/api/audio/remove','/api/audio/test','/api/roborock/selection','/api/roborock/clean','/api/roborock/code','/api/roborock/login','/api/roborock/search','/api/homeconnect/pair','/api/homeconnect/search','/api/zwave/install','/api/zwave/manage','/api/zwave/search','/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
-  if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if(path!=='/api/automations'&&(busy||(veluxScanning&&path!=='/api/control')))return error('Aktion läuft bereits',409);
   let raw='';
   req.setEncoding('utf8');
   const limit=['/api/mqtt/test','/api/modules'].includes(path)?196608:32768;
   for await(const part of req){raw+=part;if(raw.length>limit)return error('Anfrage zu groß',413)}
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
-  if(busy||(veluxScanning&&path!=='/api/control'))return error('Aktion läuft bereits',409);
+  if((busy||(veluxScanning&&path!=='/api/control'))&&!(path==='/api/automations'&&['stop','runs'].includes(input?.op)))return error('Aktion läuft bereits',409);
+  if(path==='/api/automations'){
+    const result=await workerRequest('automations',input);
+    if(!result)return error('Bitte zunächst ein Gerät einrichten und den Dienst starten.',503);
+    return result.error?error(result.error):json(result);
+  }
+  // All paths here have passed the explicit POST allowlist.
+  const [, ,kind,op]=path.split('/');
+  if(op){
+    const nodeId=input?.nodeId;
+    const label=({probe:'Verbindung prüfen',preview:'Vorschau',test:'Test',search:'Geräte suchen',install:'Installation',remove:'Entfernen',manage:'Anlernen / Entfernen',inspect:'Controller prüfen',pair:'Koppeln',selection:'Räume und Zonen',clean:'Reinigung',login:'Anmeldung',code:'Anmeldecode'})[op]||op;
+    trace('panel',label,nodeId,kind);
+    trace('toModule',label,nodeId,kind);
+    res.once('finish',()=>trace(res.statusCode>=400?'error':'fromModule',label+' · HTTP '+res.statusCode,nodeId,kind));
+  }
+  if(path.startsWith('/api/audio/')){
+    try{
+      if(path==='/api/audio/probe')return json(await audio.probe(input.targets,input.classic,input.interruptRadio));
+      if(path==='/api/audio/install')return json(await audio.install(input.voice,input.force));
+      if(path==='/api/audio/remove')return json(audio.remove(input.id));
+      if(path==='/api/audio/preview'){
+        const data=await audio.preview(input);
+        res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':data.length});
+        return res.end(data);
+      }
+      await audio.play(input.item,input.volume,true);
+      return json({ok:true});
+    }catch(e){return error(e instanceof AudioError?e.message:'Audioaktion fehlgeschlagen.')}
+  }
   if(path.startsWith('/api/roborock/')){
     if(!robots.available())return error('Roborock benötigt den 64-Bit-Container des Managers.',503);
     try{
       const op=path.split('/').pop();
       if(['selection','clean'].includes(op)&&!child?.connected)return error('Bridge-Dienst starten.',503);
+      trace('toBackend','Roborock · '+op,input.nodeId,'roborock');
       const result=await robots.panel(op,input,config);
+      trace('fromBackend','Roborock · '+op,input.nodeId,'roborock');
       if(op==='clean'&&child?.connected)child.send({view:'robot-refresh',command:{nodeId:input.nodeId}},()=>{});
       return json(result);
     }
@@ -241,7 +387,7 @@ async function api(req,res){
   if(path==='/api/control'){
     const {nodeId,rid,type,value,instance=0}=input||{};
     if(!Number.isInteger(instance)||instance<0||instance>999||
-      (instance&&!(rid==='zwave-'+nodeId&&[1,2].includes(type))&&!(type===1&&['shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId,'sonos-'+nodeId,'roborock-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
+      (instance&&!(rid==='zwave-'+nodeId&&[1,2].includes(type))&&!(type===1&&['audio-'+nodeId,'shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId,'sonos-'+nodeId,'roborock-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
     if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||!Number.isFinite(value)||
       !(type===6?rid==='bosch-'+nodeId&&value>=5&&value<=30&&Number.isInteger(value*2):
         [1,2,23,42,15,135].includes(type)&&Number.isInteger(value)))
@@ -270,12 +416,20 @@ async function api(req,res){
       const output=usesMqtt(mode)?{mode,host,port,ids,write}:{mode};
       if(mode==='parallel')output.hihIds=input.hihIds;
       const next={...config,output,revision:input.revision+1};
+      if(old.mode===mode&&(!usesMqtt(mode)||host===old.host&&port===old.port)){
+        try{
+          const applied=await updateDevices(next,(old.ids||[]).filter(id=>!ids.includes(id)));
+          return json({...publicConfig(),applied});
+        }catch{return error('Umstellung fehlgeschlagen. MQTT-Broker und Schreibrechte prüfen.',502)}
+      }
       const wasRunning=wanted;
       await stop();
       try{
         if(usesMqtt(old.mode)){
           const same=usesMqtt(mode)&&host===old.host&&port===old.port;
-          await withdraw(old,identity.uid,old.ids.filter(id=>!same||!ids.includes(id)));
+          const removed=old.ids.filter(id=>!same||!ids.includes(id));
+          await withdraw(old,identity.uid,removed);
+          for(const id of removed)trace('mqttOut','Discovery abgemeldet',id);
         }
         save(next);
       }catch{
@@ -290,7 +444,9 @@ async function api(req,res){
       if(input?.revision!==(config.revision||0))return error('Liste wurde geändert. Bitte neu laden.',409);
       let updated,commit,hue;
       try{
-        if(input.action==='robot-program'){
+        if(input.action==='delete'){
+          updated=changeDevice(config,input);
+        }else if(input.action==='robot-program'){
           updated=await robots.saveProgram(config,input);
         }else if(input.action==='expert'){
           updated=structuredClone(config);
@@ -327,6 +483,10 @@ async function api(req,res){
               return error('Bitte zuerst die Geräte abfragen.');
           }
           updated=changeDevice(config,input);
+          if(input.module==='audio'&&['add','edit'].includes(input.action)){
+            const d=input.action==='add'?updated.devices.at(-1):updated.devices.find(d=>d.id===input.id);
+            audio.validate(d.source);
+          }
         }
         if(input.action==='expert'||(['add','edit'].includes(input.action)&&input.module!=='hue')){
           if(input.preview===true||Array.isArray(input.experts)){
@@ -341,18 +501,10 @@ async function api(req,res){
       }catch(e){return error(e.message)}
       const old=config.output;
       const removed=old?.ids?.filter(id=>!updated.output.ids.includes(id))||[];
-      const running=wanted;
-      await stop();
       try{
-        if(removed.length)await withdraw(old,identity.uid,removed);
-        if(commit)commit(save);else save(updated);
-      }catch{
-        if(running)start();
-        return error('Änderung fehlgeschlagen. MQTT-Broker und Schreibrechte prüfen.',502);
-      }
-      Object.assign(config,updated);
-      if(runnable(config))start();
-      return json(publicConfig());
+        const applied=await updateDevices(updated,removed,commit);
+        return json({...publicConfig(),applied});
+      }catch{return error('Änderung fehlgeschlagen. MQTT-Broker und Schreibrechte prüfen.',502)}
     }
     const {action,field,value,previous}=input||{};
     const next={...config,revision:(config.revision||0)+1};
@@ -390,5 +542,6 @@ for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{
   server.close();
   robots.close();
   await stop();
+  journal.close();
   process.exit(0);
 });

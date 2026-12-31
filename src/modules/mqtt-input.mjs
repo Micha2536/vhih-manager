@@ -152,6 +152,7 @@ export function startInput(ctx,factory=connect){
     seen.clear();invalid.clear();
     ready=subscribed=false;
     available=availability?null:true;
+    ctx.trace?.('toBackend','MQTT · Themen abonnieren');
     client.subscribe(topics(device.source),(err,list)=>{
       if(stopped||ticket!==generation||!client.connected)return;
       if(err||!list?.length||list.some(item=>item.qos===128)){
@@ -173,6 +174,7 @@ export function startInput(ctx,factory=connect){
   });
   client.on('message',(topic,bytes)=>{
     if(stopped||!client.connected)return;
+    ctx.trace?.('fromBackend',topic===availability?.topic?'MQTT · Verfügbarkeit':'MQTT · Status');
     if(topic===availability?.topic){
       available=availabilityValue(bytes,availability);
       if(available!==true)refresh();
