@@ -352,3 +352,11 @@
  .logPages{font-size:13px}
  .logPages button{padding:0 8px;font-size:13px}
 }
+
+.actorChoices{display:grid;gap:6px}
+.actorChoices button{white-space:normal;height:auto;padding:10px;text-align:left;overflow-wrap:anywhere}
+
+#logCopy{width:min(880px,94vw);padding:clamp(16px,4vw,28px)}
+#logText{display:block;width:100%;height:min(46vh,460px);resize:vertical;border:1px solid var(--border);border-radius:10px;padding:12px;background:#f7f8fc;color:inherit;font:14px/1.6 monospace}
+#logCopy p{margin:10px 0 14px}
+#logCopy form{flex-wrap:wrap}

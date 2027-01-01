@@ -7,8 +7,9 @@ const sensors={
   267:['Leistung','power','W'],4:['Energie','energy','Wh']
 };
 function sensor(kind,a){
-  if(['zwave','bosch'].includes(kind)&&a.type===14)return [a.name,'opening'];
-  if(['audio','roborock'].includes(kind)&&a.type===45)return [a.name];
+  if(kind==='enocean'&&![5,7,11,14,25,195].includes(a.type))return [a.name];
+  if(['enocean','zwave','bosch'].includes(kind)&&a.type===14)return [a.name,'opening'];
+  if(['virtual_button','echo','audio','roborock'].includes(kind)&&a.type===45)return [a.name];
   if(kind==='bosch'||kind==='homeconnect'){
     if(a.type===1&&a.editable)return;
     return [a.name,({5:'temperature',6:'temperature',7:'humidity',3:'power',4:'energy'})[a.type],
@@ -30,10 +31,10 @@ export function discovery(row,c,uid,writable){
   const base='vhih/'+uid+'/'+node.id;
   const configTopic='homeassistant/device/'+id+'/config';
   const components={};
-  const commandTopic=!['audio','roborock','zwave'].includes(kind)&&c?.[1]&&writable?base+'/set':null;
+  const commandTopic=!['virtual_button','echo','audio','roborock','zwave'].includes(kind)&&c?.[1]&&writable?base+'/set':null;
   const config={device:{identifiers:[id],name:node.name,manufacturer:'vHiH Manager',model:kind},
     origin:{name:'vHiH Manager'},state_topic:base+'/state',components};
-  if(['audio','roborock'].includes(kind)||kind==='homeconnect'||kind==='zwave'||kind==='mqtt'||kind==='bosch'||kind==='sonos'){
+  if(['virtual_button','echo','audio','roborock'].includes(kind)||kind==='homeconnect'||kind==='zwave'||kind==='mqtt'||kind==='bosch'||kind==='sonos'||kind==='enocean'){
     config.availability=[{topic:'vhih/'+uid+'/availability'},{topic:base+'/availability'}];
     config.availability_mode='all';
   }
@@ -52,7 +53,7 @@ export function discovery(row,c,uid,writable){
     }
     return {configTopic,config,state,commandTopic:null,commands};
   }
-  if(kind==='zwave'||['audio','roborock'].includes(kind)){
+  if(kind==='zwave'||['virtual_button','echo','audio','roborock'].includes(kind)){
     for(const a of node.attributes.filter(a=>a.editable)){
       const key='a'+a.id,dim=a.type===2,topic=base+'/set/'+a.id;
       components[key]={name:a.name,unique_id:id+'_'+key,platform:dim?'number':'switch',
@@ -121,11 +122,11 @@ export function discovery(row,c,uid,writable){
     if(!spec)continue;
     const [label,device_class,unit]=spec;
     const key='a'+a.id;
-    const binary=a.type===25||(['zwave','bosch'].includes(kind)&&a.type===14);
+    const binary=a.type===25||(['enocean','zwave','bosch'].includes(kind)&&a.type===14);
     components[key]={name:a.name||label,unique_id:id+'_'+key,platform:binary?'binary_sensor':'sensor',
       device_class,unit_of_measurement:unit,value_template:'{{ value_json.'+key+' }}'};
-    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=(kind==='bosch'||kind==='homeconnect'||['audio','roborock'].includes(kind))&&a.unit==='text'?a.data:binary?(a.current_value?'ON':'OFF'):
-      a.type===11&&kind!=='zwave'?Number(Math.pow(10,(a.current_value-1)/10000).toFixed(2)):a.current_value;
+    if(a.current_value!=null&&!row.stale?.has(a.id))state[key]=(kind==='bosch'||kind==='homeconnect'||['virtual_button','echo','audio','roborock'].includes(kind))&&a.unit==='text'?a.data:binary?(a.current_value?'ON':'OFF'):
+      a.type===11&&!['zwave','enocean'].includes(kind)?Number(Math.pow(10,(a.current_value-1)/10000).toFixed(2)):a.current_value;
   }
   return {configTopic,config,state,commandTopic,commands};
 }
@@ -133,7 +134,7 @@ export function discovery(row,c,uid,writable){
 export function decode(payload,c,kind,position=false,volume=false){
   if(!Buffer.isBuffer(payload)||!payload.length||payload.length>1024)throw Error('Payload');
   const text=payload.toString().trim();
-  if(kind==='sonos'||kind==='zwave'||['audio','roborock'].includes(kind)){
+  if(kind==='sonos'||kind==='zwave'||['virtual_button','echo','audio','roborock'].includes(kind)){
     if(volume&&/^(?:100|[1-9]?[0-9])$/.test(text))return {2:Number(text)};
     if(!volume&&['ON','OFF'].includes(text))return {1:Number(text==='ON')};
     throw Error('Ungültiger Schalt- oder Stellwert');

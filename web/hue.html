@@ -6,22 +6,25 @@
 <meta name="referrer" content="no-referrer">
 <title>vHiH Manager · Module</title>
 <link rel="stylesheet" href="panel.css">
-<script src="panel.js?v=752" defer></script>
-<link rel="stylesheet" href="monitor.css?v=4">
-<link rel="stylesheet" href="automations.css?v=770">
-<script src="automations.js?v=770" defer></script>
-<script src="monitor.js?v=770" defer></script>
-<link rel="stylesheet" href="manager.css?v=754">
+<script src="panel.js?v=772" defer></script>
+<link rel="stylesheet" href="monitor.css?v=786">
+<link rel="stylesheet" href="automations.css?v=7100">
+<link rel="stylesheet" href="calendar.css">
+<script src="calendar.js" defer></script>
+<script src="automations.js?v=7101" defer></script>
+<script src="monitor.js?v=7100" defer></script>
+<link rel="stylesheet" href="manager.css?v=799">
 <script src="modbus.js" defer></script>
-<script type="module" src="bosch.js?v=752"></script>
-<script src="audio.js?v=750" defer></script>
-<script src="roborock.js?v=752" defer></script>
-<script src="homeconnect.js?v=752" defer></script>
-<script src="zwave.js?v=752" defer></script>
-<script src="sonos.js?v=752" defer></script>
-<script src="sources.js?v=748" defer></script>
-<script src="expert.js?v=752" defer></script>
-<script src="manager.js?v=752" defer></script>
+<script type="module" src="bosch.js?v=772"></script>
+<script src="audio.js?v=796" defer></script>
+<script src="roborock.js?v=772" defer></script>
+<script src="homeconnect.js?v=772" defer></script>
+<script src="zwave.js?v=772" defer></script>
+<script src="echo.js?v=7102" defer></script>
+<script src="sonos.js?v=772" defer></script>
+<script src="sources.js?v=796" defer></script>
+<script src="expert.js?v=780" defer></script>
+<script src="manager.js?v=7100" defer></script>
 </head>
 <body>
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -72,7 +75,7 @@
 <section class="card section" id="devices" hidden>
 <div class="toolrow"><div><h2>Geräteübersicht</h2><p id="deviceCount"></p></div>
 <div class="filters"><input type="search" id="deviceSearch" placeholder="Name, ID oder UUID" aria-label="Geräte suchen"><select id="deviceFilter" aria-label="Geräte filtern">
-<option value="">Alle Geräte</option><option value="hue">Philips Hue</option><option value="audio">Sprachausgabe &amp; Audio</option><option value="roborock">Roborock</option><option value="homeconnect">Bosch Home Connect</option><option value="zwave">Z-Wave JS UI</option><option value="sonos">Sonos</option><option value="bosch">Bosch Smart Home</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlichter</option><option value="light">Lichter</option><option value="room">Räume</option><option value="zone">Zonen</option><option value="device">Sensoren und Taster</option><option value="relative_rotary">Drehregler</option><option value="problem">Fehlend oder unerreichbar</option></select></div></div>
+<option value="">Alle Geräte</option><option value="hue">Philips Hue</option><option value="enocean">EnOcean</option><option value="audio">Sprachausgabe &amp; Audio</option><option value="roborock">Roborock</option><option value="homeconnect">Bosch Home Connect</option><option value="zwave">Z-Wave JS UI</option><option value="echo">Amazon Echo</option><option value="sonos">Sonos</option><option value="bosch">Bosch Smart Home</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="virtual_button">Virtueller Taster</option><option value="demo_default">Testlichter</option><option value="light">Lichter</option><option value="room">Räume</option><option value="zone">Zonen</option><option value="device">Sensoren und Taster</option><option value="relative_rotary">Drehregler</option><option value="problem">Fehlend oder unerreichbar</option></select></div></div>
 <div id="deviceList"></div>
 </section>
 <section class="section" id="events" hidden>
@@ -95,6 +98,7 @@
 <div class="toolrow"><div><h2>Live-Log</h2><p>Letzte 24 Stunden · Neueste zuerst</p></div>
 <div class="filters"><input type="search" id="logSearch" maxlength="100" placeholder="Gerät, ID oder Meldung" aria-label="Log durchsuchen"><select id="logFilter" aria-label="Richtung">
 <option value="">Alle Richtungen</option></select>
+<button id="markLog" type="button" aria-haspopup="dialog" disabled>Log markieren</button>
 <button id="pause">Pausieren</button></div></div>
 <p id="logNotice" role="status" hidden></p>
 <div id="logList"></div>
@@ -122,6 +126,7 @@
 </section>
 <section id="modules">
 <div id="catalog"></div>
+<section class="card section" id="calendarModule" hidden></section>
 <section class="card section" id="manual">
 <div class="toolrow"><div><button id="allModules" hidden>← Alle Module</button><h2 id="moduleHeading" tabindex="-1">Manuell angelegte Geräte</h2><p>Pausierte Geräte behalten ihre ID.</p></div><button id="addDevice" class="primary">＋ Gerät anlegen</button></div>
 <div id="manualList"></div><p class="manualEmpty" id="moduleEmpty" hidden></p>
@@ -152,13 +157,20 @@
 <button data-action="stop" class="danger" disabled><svg class="i"><use href="#stop"/></svg>Stoppen</button>
 </div>
 </section>
-<footer><span id="hint">Geänderte Hue-Grundeinstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 7.70</span></footer>
+<footer><span id="hint">Geänderte Hue-Grundeinstellungen gelten nach dem Neustart des Dienstes.</span><span>vHiH Manager &nbsp; · &nbsp; Alpha 7.102</span></footer>
 </main>
+<dialog id="logCopy" aria-labelledby="logCopyTitle">
+<h2 id="logCopyTitle">Live-Log kopieren</h2>
+<p id="logScope"></p>
+<textarea id="logText" aria-label="Markierte Logeinträge" readonly spellcheck="false"></textarea>
+<p role="status" id="copyStatus"></p>
+<form method="dialog"><button>Schließen</button><button type="button" class="primary" id="copyLog">Kopieren</button></form>
+</dialog>
 <dialog id="dialog" aria-labelledby="title"><h2 id="title"></h2><p id="question"></p><form method="dialog"><button value="no">Abbrechen</button><button value="yes" id="yes" class="primary">Bestätigen</button></form></dialog>
 <dialog id="deviceEditor" aria-labelledby="editorTitle">
 <form id="newDevice">
 <div class="toolrow"><h2 id="editorTitle">Gerät anlegen</h2><button class="icon" type="button" aria-label="Schließen" id="cancelEditor">×</button></div>
-<label>Modul<select name="module" id="provider"><option value="hue" hidden disabled>Philips Hue</option><option value="audio">Sprachausgabe &amp; Audio</option><option value="roborock">Roborock</option><option value="homeconnect">Bosch Home Connect</option><option value="zwave">Z-Wave JS UI</option><option value="sonos">Sonos</option><option value="bosch">Bosch Smart Home</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="demo_default">Testlicht</option></select></label>
+<label>Modul<select name="module" id="provider"><option value="hue" hidden disabled>Philips Hue</option><option value="enocean">EnOcean</option><option value="audio">Sprachausgabe &amp; Audio</option><option value="roborock">Roborock</option><option value="homeconnect">Bosch Home Connect</option><option value="zwave">Z-Wave JS UI</option><option value="echo">Amazon Echo</option><option value="sonos">Sonos</option><option value="bosch">Bosch Smart Home</option><option value="shelly">Shelly</option><option value="modbus">Modbus TCP</option><option value="mqtt">MQTT-Eingang</option><option value="motionblinds">MotionBlinds</option><option value="velux">VELUX ACTIVE</option><option value="virtual_button">Virtueller Taster</option><option value="demo_default">Testlicht</option></select></label>
 <label>Gerätename<input name="name" maxlength="60" placeholder="z. B. Leselampe" required></label>
 <div id="shellyFields">
 <div class="scanButtons"><button id="scan" type="button">Shellys suchen</button><button type="button" id="probe">IP prüfen</button></div>

@@ -1,3 +1,4 @@
+import {attachEffects,effectId} from './effects.mjs';
 import Node from '../../node.mjs';
 import Attribute from '../../attribute.mjs';
 
@@ -25,7 +26,9 @@ function check(entries) {
       resources.add(rid);
     }
     for (const a of node.attributes) {
-      requireOk(a.node_id===id && Number.isSafeInteger(a.id) && a.id>id*10 && a.id<id*10+10 &&
+      const effect=kind==='light'&&a.type===177&&Number.isInteger(a.instance)&&a.instance>0&&a.instance<=999;
+      requireOk(a.node_id===id && Number.isSafeInteger(a.id) &&
+        (effect?a.id===effectId(id,a.instance):a.id>id*10 && a.id<id*10+10) &&
         !attrs.has(a.id),'Ungültige oder doppelte Attribut-ID '+a.id);
       attrs.add(a.id);
       if (kind==='device' || kind==='relative_rotary') {
@@ -115,6 +118,7 @@ export function reconcile(base, snapshot) {
     }
     requireOk(!online.has(id),'Doppeltes Hue-Gerät '+id);
     online.add(id);
+    if(kind==='light')attachEffects(row,item);
     if (kind==='device') {
       for (const a of row.node.attributes) {
         const s=item.services.find(s=>s.rid===row.pins[a.id]);

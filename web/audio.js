@@ -1,7 +1,7 @@
 'use strict';
 function audioEditor(root,source,deviceId){
   let hookOrigin=location.origin;
-  const speakers=config.modules.find(m=>m.id==='sonos')?.devices.filter(d=>d.enabled)||[];
+  const speakers=config.modules.filter(m=>['sonos','echo'].includes(m.id)).flatMap(m=>m.devices.filter(d=>d.enabled).map(d=>({...d,module:m.id})));
   const rows=[];
   let library={files:[],voices:[]},working=false;
   function el(tag,text='',cls=''){
@@ -19,7 +19,7 @@ function audioEditor(root,source,deviceId){
   function option(select,id,text){select.add(new Option(text,id))}
   const msg=el('p','','audioNote'),setup=el('details'),assets=el('div'),list=el('div','','audioList');
   msg.setAttribute('role','status');
-  setup.open=!source;
+  setup.hidden=!speakers.some(d=>d.module==='sonos');setup.open=!source&&!setup.hidden;
   setup.append(el('summary','Stimmen & Audiothek'),assets);
   const volume=input('range',source?.volume??25),gain=el('output');
   volume.min=1;volume.max=100;
@@ -29,7 +29,7 @@ function audioEditor(root,source,deviceId){
   times.append(label('Ruhezeit ab',from),label('Bis',until));
   root.append(el('small','Jeder Taster kann eigene Räume und eine eigene Lautstärke verwenden.'),level,times,
     el('small','Uhrzeit Berlin · Für durchgehende Wiedergabe beide Zeiten leer lassen.'),setup,msg,list);
-  if(!speakers.length)root.prepend(el('p','Zuerst im Sonos-Modul mindestens einen Raum hinzufügen und aktivieren.','audioNote'));
+  if(!speakers.length)root.prepend(el('p','Zuerst einen Sonos-Raum oder Echo hinzufügen und aktivieren.','audioNote'));
   async function api(op,body){
     const file=body instanceof File;
     const r=await fetch('/api/audio'+op,{method:body?'POST':'GET',redirect:'error',
@@ -166,9 +166,13 @@ function audioEditor(root,source,deviceId){
     const classicNote=el('small','Durchsagen verwenden die eingestellte Ansagelautstärke. Danach wird die vorherige Lautstärke wiederhergestellt, sofern möglich. Nur für einzelne Räume. Mit der Radio-Option startet TuneIn anschließend wieder live.');
     classic.onchange=()=>{radioLabel.hidden=classicNote.hidden=!classic.checked};
     classic.onchange();
+    const announcement=input('checkbox'),announceLabel=el('label','','audioRoom');
+    announcement.checked=!!p.announcement;
+    announceLabel.append(announcement,el('span','Echo · Als Ankündigung ausgeben'));
+    const cloud=el('small','Echo spricht mit der Alexa-Stimme. Der Text wird an Amazon übermittelt. Audiodateien sind nur auf Sonos möglich.');
     const boxes=speakers.map(d=>{
       const check=input('checkbox',d.id);check.checked=!!p.targets?.includes(d.id);
-      const l=el('label','','audioRoom');l.append(check,el('span',d.name));targets.append(l);return check;
+      const l=el('label','','audioRoom');l.append(check,el('span',(d.module==='echo'?'Echo · ':'Sonos · ')+d.name));targets.append(l);return check;
     });
     if(p.targets?.some(id=>!speakers.some(d=>d.id===id)))targets.append(el('small','Ein bisheriger Raum ist deaktiviert. Bitte die Ziele prüfen.'));
     const row={
@@ -187,7 +191,7 @@ function audioEditor(root,source,deviceId){
         if(v)voice.value=v;
         if(f)file.value=f;
       },
-      get:()=>({name:name.value,...(ownLevel?{volume:+slider.value}:{}),classic:classic.checked,interruptRadio:classic.checked&&interrupt.checked,slot:p.slot,kind:kind.value,targets:boxes.filter(b=>b.checked).map(b=>Number(b.value)),
+      get:()=>({name:name.value,...(ownLevel?{volume:+slider.value}:{}),announcement:announcement.checked,classic:classic.checked,interruptRadio:classic.checked&&interrupt.checked,slot:p.slot,kind:kind.value,targets:boxes.filter(b=>b.checked).map(b=>Number(b.value)),
         ...(kind.value==='file'?{file:file.value}:{voice:voice.value,text:text.value,hook:enabled.checked?{path:path.value,play:mode.value==='play',rotate}:null})})
     };
     row.refresh();rows.push(row);
@@ -214,12 +218,28 @@ function audioEditor(root,source,deviceId){
     $('deviceEditor').addEventListener('close',clearPreview,{once:true});
     listen.hidden=kind.value!=='speech';
     kind.addEventListener('change',()=>{listen.hidden=kind.value!=='speech';clearPreview()});
+    function selection(){
+      const speech=kind.value==='speech';
+      boxes.forEach((b,i)=>{
+        b.disabled=!speech&&speakers[i].module==='echo';
+        if(b.disabled)b.checked=false;
+      });
+      const hasEcho=boxes.some((b,i)=>b.checked&&speakers[i].module==='echo');
+      const hasSonos=boxes.some((b,i)=>b.checked&&speakers[i].module==='sonos')||!hasEcho&&!setup.hidden;
+      announceLabel.hidden=!hasEcho;
+      cloud.hidden=!hasEcho&&speech;
+      listen.hidden=voiceLabel.hidden=!speech||!hasSonos;
+      classicLabel.hidden=!hasSonos;
+      classicNote.hidden=radioLabel.hidden=!hasSonos||!classic.checked;
+    }
+    boxes.forEach(b=>b.onchange=selection);
+    kind.addEventListener('change',selection);selection();
     voice.onchange=text.oninput=clearPreview;
     tools.append(button('Verbindung prüfen',async()=>{
       if(working)return;
       const {targets}=row.get();
       if(!targets.length){note.textContent='Bitte mindestens einen Raum auswählen.';return}
-      working=true;card.inert=true;note.textContent='Prüfe Sonos ohne Wiedergabe …';
+      working=true;card.inert=true;note.textContent='Prüfe Lautsprecher ohne Wiedergabe …';
       try{note.textContent=(await api('/probe',{targets,classic:classic.checked,interruptRadio:interrupt.checked})).results.join(' | ')}
       catch(e){note.textContent=e.message}
       finally{working=false;card.inert=false}
@@ -230,7 +250,7 @@ function audioEditor(root,source,deviceId){
       const testLevel=item.volume??+volume.value;
       if(!confirm(item.classic?'Ansage mit '+testLevel+' % Lautstärke abspielen? Der Test wechselt die Quelle und ignoriert die Ruhezeit.':'Jetzt auf den ausgewählten Lautsprechern bei '+testLevel+' % testen? Der Test ignoriert die Ruhezeit.'))return;
       clearPreview();working=true;note.textContent='Bereite Durchsage vor …';card.inert=true;
-      try{await api('/test',{item,volume:testLevel});note.textContent=item.classic?'S1 · Sonos hat die Audiodaten abgerufen und PLAYING gemeldet.':'Sonos hat Audiodaten vom Manager abgerufen.'}
+      try{await api('/test',{item,volume:testLevel});note.textContent=boxes.some((b,i)=>b.checked&&speakers[i].module==='echo')?'Auftrag übermittelt. Ausgabe am Echo prüfen.':item.classic?'S1 · Sonos hat die Audiodaten abgerufen und PLAYING gemeldet.':'Sonos hat Audiodaten vom Manager abgerufen.'}
       catch(e){note.textContent=e.message}
       finally{working=false;card.inert=false}
     }),listen,button('Duplizieren',()=>{const copy=row.get();delete copy.slot;delete copy.hook;copy.name=copy.name.slice(0,52)+' – Kopie';add(copy)}),
@@ -238,7 +258,7 @@ function audioEditor(root,source,deviceId){
         if(p.slot&&!confirm('Taster entfernen? Bitte verknüpfte Homeegramme prüfen.'))return;
         clearPreview();rows.splice(rows.indexOf(row),1);card.remove();
       }));
-    card.append(label('Tastername',name),label('Wiedergabe',kind),voiceLabel,textLabel,fileLabel,levelBox,hook,el('strong','Ausgabegeräte'),targets,classicLabel,radioLabel,classicNote,tools,player,note);
+    card.append(label('Tastername',name),label('Wiedergabe',kind),voiceLabel,textLabel,fileLabel,levelBox,hook,el('strong','Ausgabegeräte'),targets,cloud,announceLabel,classicLabel,radioLabel,classicNote,tools,player,note);
     list.append(card);
   }
   for(const item of source?.items||[{}])add(item);
@@ -261,7 +281,7 @@ function audioEditor(root,source,deviceId){
   return {writable:()=>true,get:()=>({volume:+volume.value,from:from.value,until:until.value,items:rows.map(r=>r.get())}),
     prepare(){
       if(working||!rows.length||!speakers.length){
-        $('formError').textContent=working?'Bitte die laufende Aktion abwarten.':'Mindestens eine Durchsage und einen Sonos-Raum anlegen.';return false;
+        $('formError').textContent=working?'Bitte die laufende Aktion abwarten.':'Mindestens eine Durchsage und einen Lautsprecher anlegen.';return false;
       }
       return true;
     }};

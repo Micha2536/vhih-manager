@@ -1,7 +1,7 @@
 {
   "name": "vhih-manager",
   "description": "Modularer vHiH Manager für homee",
-  "version": "0.1.0-alpha.7.70",
+  "version": "0.1.0-alpha.7.102",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,6 +11,8 @@
     "start": "node src/server.mjs"
   },
   "dependencies": {
+    "alexa-remote2": "9.0.0",
+    "ical.js": "2.2.1",
     "jsmodbus": "^4.0.10",
     "mqtt": "^5.18.0",
     "multicast-dns": "^7.2.5",

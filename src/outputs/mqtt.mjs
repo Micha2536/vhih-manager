@@ -15,7 +15,7 @@ export function startMqtt({settings,uid,runtime,monitor,client}){
   const selected=new Set(settings.ids);
   const writable=new Set(settings.write);
   const rows=new Map(entries.filter(r=>selected.has(r.node.id)).map(r=>[r.node.id,r]));
-  let inputs=[...rows.values()].filter(row=>['audio','roborock','homeconnect','mqtt','bosch','sonos','zwave'].includes(row.kind));
+  let inputs=[...rows.values()].filter(row=>['virtual_button','echo','audio','roborock','homeconnect','mqtt','bosch','sonos','zwave','enocean'].includes(row.kind));
   const will={topic:availability(uid),payload:'offline',...retained};
   client??=connect({...options(settings.host,settings.port,uid),will});
   const availabilitySent=new Map(),initial=new Map();
@@ -54,8 +54,8 @@ export function startMqtt({settings,uid,runtime,monitor,client}){
       }
     }
     const online=row.node.state!==2;
-    const becameOnline=['audio','roborock','homeconnect','mqtt','bosch','sonos','zwave'].includes(row.kind)&&online&&!availabilitySent.get(id);
-    if(['audio','roborock','homeconnect','mqtt','bosch','sonos','zwave'].includes(row.kind))reportAvailability(id,online);
+    const becameOnline=['virtual_button','echo','audio','roborock','homeconnect','mqtt','bosch','sonos','zwave','enocean'].includes(row.kind)&&online&&!availabilitySent.get(id);
+    if(['virtual_button','echo','audio','roborock','homeconnect','mqtt','bosch','sonos','zwave','enocean'].includes(row.kind))reportAvailability(id,online);
     if(!online)return;
     client.publish(d.config.state_topic,JSON.stringify(d.state),{retain:false});
     const a=event?.attribute;
@@ -149,7 +149,7 @@ export function startMqtt({settings,uid,runtime,monitor,client}){
       if(!row||rows.has(id))continue;
       rows.set(id,row);
       names.set(id,row.node.name);
-      if(['audio','roborock','homeconnect','mqtt','bosch','sonos','zwave'].includes(row.kind)){
+      if(['virtual_button','echo','audio','roborock','homeconnect','mqtt','bosch','sonos','zwave','enocean'].includes(row.kind)){
         if(!inputs.length&&client.connected)client.publish(availability(uid),'online',retained);
         inputs.push(row);
       }

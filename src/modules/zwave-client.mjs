@@ -85,6 +85,10 @@ export function connectWave(source,handlers={},open=url=>new WebSocket(url,{
   },async decline(prompt){
     if(prompt==='grant security classes')await send('controller.grant_security_classes',{inclusionGrant:false});
     else if(prompt==='validate dsk and enter pin')await send('controller.validate_dsk_and_enter_pin',{pin:false});
+  },async poll(nodeId,valueId){
+    if(!active||homeId!==source.homeId)throw new WaveError('Z-Wave-Netz nicht verbunden.');
+    const result=await send('node.poll_value',{nodeId,valueId});
+    return result?.value;
   },async write(nodeId,valueId,value){
     if(!active||homeId!==source.homeId)throw new WaveError('Z-Wave-Netz nicht verbunden.');
     const result=await send('node.set_value',{nodeId,valueId,value});

@@ -27,3 +27,20 @@
 @media(max-width:700px){.lamp-panel{padding:12px}.lamp-controls{gap:12px}}
 
 .applianceProgress{display:block;width:min(100%,360px);height:12px;accent-color:var(--purple);margin-top:8px}
+.hueEffects{display:flex;align-items:center;gap:8px;flex-wrap:wrap;grid-column:1/-1}
+.hueEffects strong{font-size:14px;flex-basis:100%}
+.hueEffects button{min-height:38px;padding:8px 13px;font-size:14px;overflow-wrap:anywhere}
+.hueEffects button[aria-pressed=true]{color:white;background:var(--purple);border-color:var(--purple)}
+.waveScenes{margin:16px 0}
+.waveSceneGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px;margin-top:12px}
+.waveScene{background:white;border:1px solid var(--border);border-radius:12px;padding:12px;min-width:0}
+.waveScene>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dev .waveScene button{min-height:34px;padding:5px 10px;color:#5843de;font-size:13px;margin:0}
+.waveScenes strong,.waveScenes small{display:block}
+.waveSettings{margin-top:12px;font-size:14px;overflow-wrap:anywhere}
+.waveSettings>summary{cursor:pointer;color:#5843de;font-weight:600}
+.waveSettings>div{padding:7px 0;border-bottom:1px solid #ddd}
+
+.dev .attr.buttonHeld{background:#eeebff}
+.dev .attr.buttonHeld b,.dev .attr .buttonHistory{color:#5140c3}
+.dev .attr .buttonHistory{font-variant-numeric:tabular-nums}

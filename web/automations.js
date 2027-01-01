@@ -2,9 +2,9 @@
 (()=>{
 const root=document.getElementById('automations');
 const titles={triggers:'Wenn',conditions:'Bedingungen',then:'Dann',otherwise:'Sonst'};
-const modules={demo_default:'Testlicht',light:'Hue',room:'Hue-Raum',device:'Hue-Sensor',zone:'Hue-Zone',bosch:'Bosch',audio:'Audio',zwave:'Z-Wave',mqtt:'MQTT',homeconnect:'Home Connect'};
+const modules={virtual_button:'Virtueller Taster',echo:'Amazon Echo',enocean:'EnOcean',demo_default:'Testlicht',light:'Hue',room:'Hue-Raum',device:'Hue-Sensor',zone:'Hue-Zone',bosch:'Bosch',audio:'Audio',zwave:'Z-Wave',mqtt:'MQTT',homeconnect:'Home Connect'};
 const days=['Mo','Di','Mi','Do','Fr','Sa','So'];
-const labels={1:['Aus','Ein'],14:['Geschlossen','Offen'],25:['Keine Bewegung','Bewegung'],135:['Öffnen','Schließen','Stopp','Öffnet','Schließt']};
+const labels={171:['Inaktiv','Doppelklick'],310:['Losgelassen','Gehalten'],33:['Schwach','Mäßig','Gut','Sehr gut'],10:['Geschlossen','Offen','Gekippt'],40:[,'Gedrückt','Losgelassen'],1:['Aus','Ein'],14:['Geschlossen','Offen'],25:['Keine Bewegung','Bewegung'],135:['Öffnen','Schließen','Stopp','Öffnet','Schließt']};
 const crossing=op=>op==='rise'||op==='fall';
 const operators={changed:'ändert sich',rise:'steigt über',fall:'fällt unter',eq:'ist gleich',ne:'ist ungleich',gt:'größer als',ge:'mindestens',lt:'kleiner als',le:'höchstens'};
 let data,draft,fields,busy=false,sequence=0;
@@ -54,7 +54,7 @@ function suggestedName(){
   for(let n=2;names.has(name.toLowerCase());n++)name='Neue Automation '+n;
   return name;
 }
-let requestedId;
+let requestedId,requestedScene;
 async function load(){
   const token=++sequence;
   if(!data)root.replaceChildren(box('card','Geräte und Abläufe laden …'));
@@ -62,6 +62,15 @@ async function load(){
     const result=await api({op:'list'});
     if(token!==sequence||draft)return;
     data=result;fields=new Map(data.channels.map(c=>[c.key,c]));
+    if(requestedScene){
+      const {nodeId,type,instance}=requestedScene;
+      requestedScene=null;
+      const channel=data.channels.find(c=>c.kind==='zwave'&&c.nodeId===nodeId&&c.type===type&&c.instance===instance);
+      if(!channel){list();message('Diese Szene ist nicht mehr verfügbar.',true);return}
+      edit(null,{key:channel.key,op:'eq',value:1});
+      root.scrollIntoView({block:'start'});
+      return;
+    }
     const id=requestedId;
     requestedId=null;
     const target=id&&data.rules.find(r=>r.id===id);
@@ -91,6 +100,8 @@ async function commit(op,id,rule){
 }
 function display(c,n){
   if(n==null)return 'Kein aktueller Wert';
+  if(c.kind==='virtual_button')return n?'Gedrückt':'Losgelassen';
+  if(c.effect)return n?'Ein':'Aus';
   return labels[c.type]?.[n]??(String(n)+(c.unit&&c.unit!=='text'?' '+c.unit:''));
 }
 function duration(seconds){
@@ -196,7 +207,71 @@ function removeRule(rule){
   if(names.length)question+='\n\nDiese Automationen werden gestoppt und deaktiviert. Die fehlenden Verknüpfungen bleiben markiert.\n\n'+names.join('\n');
   if(confirm(question))commit('delete',rule.id);
 }
+const calendarChecks={active:'Ist gerade aktiv',today:'Findet heute statt',tomorrow:'Findet morgen statt',yesterday:'Fand gestern statt',starts:'Beginnt innerhalb von',ends:'Endet innerhalb von'};
+const dateLabels=['Am Vortag','Am Termintag','Am Folgetag'];
+function calendarLabel(s){
+  const name=data.calendars.find(f=>f.id===s.calendar)?.name||'Filter fehlt';
+  const timing=s.op==='day'?dateLabels[s.day+1]+' um '+s.at:
+    calendarChecks[s.op]?(s.negate?'Nicht · ':'')+calendarChecks[s.op]+(s.window?' '+s.window+' Min.':''):
+    (s.offset?Math.abs(s.offset)+' Min. '+(s.offset<0?'vor ':'nach '):'Bei ')+(s.op==='start'?'Terminbeginn':'Terminende');
+  return name+' · '+timing;
+}
+function initialCalendar(f,trigger){
+  if(!trigger)return {calendar:f.id,op:'today',negate:false};
+  return f.allDay?{calendar:f.id,op:'day',day:0,at:'08:00'}:{calendar:f.id,op:'start',offset:0};
+}
+function calendarEditor(row,s,trigger){
+  const options=data.calendars.map(f=>[f.id,f.name+' · '+f.feed]);
+  if(!options.some(([id])=>id===s.calendar))options.unshift([s.calendar,'Filter fehlt · ersetzen']);
+  const reset=step=>{for(const key of Object.keys(s))delete s[key];Object.assign(s,step);render()};
+  row.append(label('Ereignisfilter',select(options,s.calendar,id=>{
+    const f=data.calendars.find(x=>x.id===id);
+    if(f)reset(initialCalendar(f,trigger));
+  })));
+  const note=el('small');
+  let timer,token=0;
+  function preview(){
+    if(!trigger)return;
+    const seq=++token;
+    clearTimeout(timer);
+    note.textContent='Nächste Auslösung wird berechnet …';
+    timer=setTimeout(async()=>{
+      if(!note.isConnected)return;
+      try{
+        const {next}=await api({op:'calendarPreview',step:s});
+        if(seq===token)note.textContent=next?'Nächste Auslösung · '+new Date(next.ms).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'})+' Uhr · '+next.title:'Kein weiterer Treffer im Kalenderzeitraum.';
+      }catch(e){if(seq===token)note.textContent=e.message}
+    },180);
+  }
+  function offset(key,sign){
+    const value=Math.abs(s[key]||0);
+    let factor=value&&value%1440===0?1440:value&&value%60===0?60:1;
+    const set=()=>{s[key]=Number.isFinite(amount.valueAsNumber)?sign*amount.valueAsNumber*factor:null;preview()};
+    const amount=input('number',value/factor,set);
+    amount.min=1;amount.step=1;
+    const unit=select([[1,'Minuten'],[60,'Stunden'],[1440,'Tage']],factor,v=>{factor=Number(v);set()});
+    row.append(label('Abstand',amount),label('Einheit',unit));
+  }
+  if(trigger){
+    const choice=s.op==='day'?'day':s.op+Math.sign(s.offset);
+    const times=[['start0','Bei Terminbeginn'],['start-1','Vor Terminbeginn'],['start1','Nach Terminbeginn'],['end0','Bei Terminende'],['end-1','Vor Terminende'],['end1','Nach Terminende'],['day','Feste Uhrzeit · Berlin']];
+    row.append(label('Zeitpunkt',select(times,choice,v=>{
+      if(v==='day')return reset({calendar:s.calendar,op:'day',day:0,at:'08:00'});
+      const op=v.startsWith('start')?'start':'end';
+      reset({calendar:s.calendar,op,offset:Number(v.slice(op.length))*(Math.abs(s.offset)||30)});
+    })));
+    if(s.op==='day')row.append(label('Tag',select(dateLabels.map((t,i)=>[i-1,t]),s.day,v=>{s.day=Number(v);preview()})),
+      label('Uhrzeit',input('time',s.at,v=>{s.at=v;preview()})));
+    else if(s.offset)offset('offset',Math.sign(s.offset));
+    row.append(note);preview();
+  }else{
+    row.append(label('Bedingung',select(Object.entries(calendarChecks),s.op,v=>reset({calendar:s.calendar,op:v,negate:s.negate,...(['starts','ends'].includes(v)?{window:60}:{})}))),
+      label('Prüfung',select([['false','Trifft zu'],['true','Trifft nicht zu']],s.negate,v=>s.negate=v==='true')));
+    if(['starts','ends'].includes(s.op))offset('window',1);
+  }
+}
 function summary(step){
+  if(step.calendar)return calendarLabel(step);
   if(step.manual)return '▶ Abspielbutton';
   if(step.automation!==undefined){
     const target=data.rules.find(r=>r.id===step.automation);
@@ -209,6 +284,7 @@ function summary(step){
   if(step.delay)return step.delay+' s warten';
   const c=fields.get(step.key);
   if(c?.identify&&step.op===undefined)return (step.delaySeconds?'Nach '+duration(step.delaySeconds)+' · ':'')+c.device+' · Lampe blinken lassen';
+  if(c?.kind==='virtual_button'&&(!step.op||step.op==='eq'))return (step.delaySeconds?'Nach '+duration(step.delaySeconds)+' · ':'')+c.device+(step.op===undefined?' · Taster drücken':step.value?' · gedrückt':' · losgelassen');
   if(!c)return step.key?'Gerät fehlt':'Gerät wählen';
   if(crossing(step.op)){
     const unit=c.text?step.measureUnit??c.measurement?.unit:c.unit;
@@ -223,7 +299,7 @@ function summary(step){
   return (step.delaySeconds?'Nach '+duration(step.delaySeconds)+' · ':'')+c.device+' · '+c.name+' '+(operators[step.op]||'→')+(step.op==='changed'?'':' '+display(c,step.value));
 }
 function timing(step,i){
-  return (i+1)+' · '+(step.after?'Nach Schritt '+step.after:'Ab Zweigstart')+' · '+summary(step);
+  return (i+1)+' · '+(step.after?'Nach Schritt '+step.after:'Ab Zweigstart')+' · '+summary(step)+(step.skipOffline?' · Offline überspringen':'');
 }
 function startEditor(items,s,i){
   const options=[['','Gleichzeitig ab Zweigstart']];
@@ -274,10 +350,10 @@ function navigate(path){
   trail=path;render();
   root.scrollIntoView({block:'start'});
 }
-function edit(rule){
+function edit(rule,trigger={}){
   trail=[];
   ++sequence;
-  draft=rule?structuredClone(rule):{schedule:'parallel',name:'',enabled:false,match:'all',triggers:[{}],conditions:[],then:[{}],otherwise:[]};
+  draft=rule?structuredClone(rule):{schedule:'parallel',name:'',enabled:false,match:'all',triggers:[trigger],conditions:[],then:[{}],otherwise:[]};
   render();
 }
 function render(){
@@ -312,6 +388,55 @@ function render(){
   form.append(canvas,box('card flowFooter',notice(),box('flowBar',back,box('flowTools',button('Test ohne Schalten',()=>commit('check',draft.id,draft)),save))));
   root.replaceChildren(form);
   refreshRuns();
+}
+function virtualPicker(actions,appendStep){
+  const panel=box('flowStep flowButtonSetup');
+  const existing=data.channels.filter(c=>c.kind==='virtual_button'&&c.writable&&c.online);
+  const title=el('strong',actions?'Virtuellen Taster drücken':'Bei Tastendruck starten');
+  const chooser=select([['','Neuen Taster anlegen'],...existing.map(c=>[c.key,c.device+' · #'+c.nodeId])],'',sync);
+  const prefix=actions?'Impuls · ':'Start · ';
+  const name=input('text',(prefix+(draft.name.trim()||suggestedName())).slice(0,60),()=>{});
+  name.maxLength=60;
+  const mode=config.output.mode;
+  const routes=mode==='parallel'?[['hih','homee in homee'],['local','Nur lokal']]:
+    mode==='hih'?[['hih','homee in homee']]:[['local','Nur lokal']];
+  const route=select(routes,routes[0][0],()=>{});
+  const create=box('flowValues',label('Gerätename',name),label('Übertragungsweg',route));
+  const note=el('small','Der Taster wird sofort als eigenes Gerät gespeichert und bleibt beim Verwerfen der Automation erhalten.'+
+    (routes[0][0]==='local'?' Für homee zuerst unter „Anbindung“ vHiH aktivieren.':''));
+  const error=el('small','','bad');
+  error.setAttribute('role','alert');
+  const apply=button('',async()=>{
+    if(busy)return;
+    const use=c=>appendStep(actions?{key:c.key,value:1}:{key:c.key,op:'eq',value:1});
+    if(chooser.value)return use(fields.get(chooser.value));
+    if(!name.value.trim()){error.textContent='Bitte einen Gerätenamen eingeben.';name.focus();return}
+    const form=root.querySelector('fieldset');
+    busy=true;form.disabled=true;
+    let id;
+    try{
+      id=await window.createAutomationButton(name.value.trim(),route.value);
+      const result=await api({op:'list'});
+      const channel=result.channels.find(c=>c.kind==='virtual_button'&&c.nodeId===id);
+      if(!channel)throw Error('Gerät noch nicht verfügbar.');
+      // Preserve the draft revision so concurrent edits still cause a conflict.
+      data.channels=result.channels;
+      fields=new Map(data.channels.map(c=>[c.key,c]));
+      use(channel);
+    }catch(e){
+      error.textContent=id?'Taster #'+id+' ist angelegt. Bitte die Automationen neu öffnen und den vorhandenen Taster wählen.':e.message;
+    }finally{busy=false;form.disabled=false}
+  },'primary');
+  function sync(){
+    create.hidden=note.hidden=!!chooser.value;
+    apply.textContent=chooser.value?'Taster übernehmen':'Anlegen und übernehmen';
+    error.textContent='';
+  }
+  panel.append(title,el('small',actions?'Sendet einen Impuls und meldet „Gedrückt“ an homee.':'Ein Druck in homee oder im Manager startet die aktive Automation.'));
+  if(existing.length)panel.append(label('Virtueller Taster',chooser));
+  panel.append(create,note,error,box('flowTools',apply,button('Abbrechen',()=>panel.remove())));
+  sync();
+  return panel;
 }
 function block(key,owner){
   const items=owner[key],actions=key==='then'||key==='otherwise';
@@ -373,10 +498,12 @@ function block(key,owner){
       chapter.append(row);
       return;
     }
-    const title=s.manual?'▶ Abspielbutton':s.automation!==undefined?'Automation':s.time!==undefined?'Zeitplan · Berlin':s.delay!==undefined?'Warten':actions?'Gerät steuern':'Gerätewert';
+    const title=fields.get(s.key)?.kind==='virtual_button'?'Virtueller Taster':s.calendar?'Kalender · Berlin':s.manual?'▶ Abspielbutton':s.automation!==undefined?'Automation':s.time!==undefined?'Zeitplan · Berlin':s.delay!==undefined?'Warten':actions?'Gerät steuern':'Gerätewert';
     row.append(box('flowBar',el('strong',(i+1)+' · '+title),tools));
     if(actions)row.append(startEditor(items,s,i));
-    if(s.manual){
+    if(s.calendar){
+      calendarEditor(row,s,key==='triggers');
+    }else if(s.manual){
       row.append(el('small','Über ▶ Abspielen in der Übersicht oder aus einer anderen Automation starten.'));
     }else if(s.automation!==undefined){
       if(s.missingName){
@@ -409,6 +536,15 @@ function block(key,owner){
       row.append(label('Sekunden',wait));
     }else{
       channelEditor(row,s,actions,key==='triggers');
+      if(actions&&fields.has(s.key)){
+        row.append(label('Wenn das Ziel nicht erreichbar ist',select([
+          ['stop','Ablauf stoppen'],['skip','Aktion überspringen']
+        ],s.skipOffline?'skip':'stop',v=>{
+          if(v==='skip')s.skipOffline=true;else delete s.skipOffline;
+          render();
+        })));
+        if(s.skipOffline)row.append(el('small','Abhängige Schritte entfallen ebenfalls. Unabhängige Aktionen laufen weiter.'));
+      }
       if(actions)row.append(delayEditor(s));
     }
     chapter.append(row);
@@ -418,6 +554,20 @@ function block(key,owner){
     if(items.length===1&&!Object.keys(items[0]).length)items.pop();
     items.push(step);render();
   }
+  if(actions||key==='triggers'){
+    let picker;
+    add.append(button('＋ Virtueller Taster',()=>{
+      if(picker?.isConnected){picker.remove();return}
+      picker=virtualPicker(actions,appendStep);
+      chapter.append(picker);
+      picker.scrollIntoView({block:'nearest'});
+      picker.querySelector('select,input')?.focus({preventScroll:true});
+    }));
+  }
+  if(!actions)add.append(button('＋ Kalender',()=>{
+    if(!data.calendars?.length)return message('Unter Module → iCal zuerst einen Kalender und einen Ereignisfilter anlegen.',true);
+    appendStep(initialCalendar(data.calendars[0],key==='triggers'));
+  }));
   if(key==='triggers'&&!items.some(s=>s.manual))add.append(button('＋ Abspielbutton',()=>appendStep({manual:true})));
   const link=button('＋ Automation',()=>appendStep({automation:null,op:actions?'play':key==='triggers'?'started':'running'}));
   link.disabled=!data.rules.some(r=>r.id!==draft.id);
@@ -534,9 +684,10 @@ function channelEditor(row,s,action,trigger){
   function choose(field){
     if(!field)return;
     s.key=field.key;
-    delete s.mode;delete s.sourceKey;
+    delete s.mode;delete s.sourceKey;delete s.skipOffline;
     if(!action){s.op='eq';delete s.holdSeconds;delete s.measureUnit}
-    s.value=field.text?(field.current??''):action?field.min:field.current??field.min??0;
+    if(field.kind==='virtual_button'&&(trigger||action))s.value=1;
+    else s.value=field.text?(field.current??''):action?field.min:field.current??field.min??0;
     render();
   }
   row.append(devicePicker(action?'Steuerziel':'Quelle',devices,c?.nodeId,
@@ -545,6 +696,10 @@ function channelEditor(row,s,action,trigger){
   if(action&&!c.writable){row.append(el('small','Kanal nicht steuerbar. Ziel neu auswählen.','bad'));return}
   const attrs=options.filter(x=>x.nodeId===c.nodeId);
   row.append(label('Attribut',select(attrs.map(x=>[x.key,channelName(x,attrs)]),c.key,k=>choose(fields.get(k)))));
+  if(c.kind==='virtual_button'&&(trigger||action)){
+    row.append(el('small',action?'Ein kurzer Impuls · automatische Rückstellung nach 0,5 Sekunden.':'Startet einmal beim Drücken. Loslassen löst keinen zweiten Start aus.'));
+    return;
+  }
   const values=box('flowValues');
   if(action&&c.canCopy){
     const modes=[['fixed','Fester Wert']];
@@ -592,6 +747,8 @@ function channelEditor(row,s,action,trigger){
   if(action||s.op!=='changed'){
     let field;
     if(action&&c.identify)field=select([[1,'Lampe blinken lassen']],1,()=>{});
+    else if(c.effect)field=select([[0,'Aus'],[1,'Ein']],s.value,v=>s.value=+v);
+    else if(!action&&c.kind==='virtual_button')field=select([[1,'Gedrückt'],[0,'Losgelassen']],s.value,v=>s.value=+v);
     else if(action&&c.type===304)field=select([[1,'Impuls senden']],1,()=>{});
     else if(!c.text&&labels[c.type]){
       const choices=labels[c.type].map((n,i)=>[i,n]).filter(([i])=>!action||i>=c.min&&i<=c.max);
@@ -606,7 +763,15 @@ function channelEditor(row,s,action,trigger){
   if(action&&c.identify){row.append(values,el('small',c.online?'Einmalige Identifikation über die Hue Bridge':'Offline'));return}
   row.append(values,el('small',(c.online?'Beim Laden · ':'Offline · ')+display(c,c.current)));
 }
+document.addEventListener('automation-scene',({detail})=>{
+  if(busy||draft&&!confirm('Ungespeicherte Änderungen verwerfen und eine neue Automation öffnen?'))return;
+  draft=null;
+  requestedId=null;
+  requestedScene=detail;
+  document.querySelector('button[data-view="automations"]').click();
+});
 document.addEventListener('automation-edit',({detail:id})=>{
+  requestedScene=null;
   if(busy)return;
   if(draft?.id!==id){
     if(draft&&!confirm('Ungespeicherte Änderungen verwerfen und die andere Automation öffnen?'))return;

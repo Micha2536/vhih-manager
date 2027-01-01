@@ -2,6 +2,8 @@ zui_offer() {
   local ip n choice stick trigger
   local sticks=()
   for stick in /dev/serial/by-id/*; do
+    [[ $stick != "$(setting ENOCEAN_DEVICE .env)" ]] || continue
+    case "${stick,,}" in *enocean*|*usb300*|*usb310*) continue;; esac
     [[ -c $stick && $stick =~ ^/dev/serial/by-id/[A-Za-z0-9._:+-]+$ ]] && sticks+=("$stick")
   done
   if (( ! ${#sticks[@]} )); then

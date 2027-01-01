@@ -1,5 +1,8 @@
+import {calendarService} from './calendar.mjs';
+import {receiver} from './enocean.mjs';
 import {sonosEvents} from './sonos-events.mjs';
 import {audioWebhook} from './audio-webhook.mjs';
+import {echoService} from './echo.mjs';
 import {audioService} from './audio.mjs';
 import {AudioError} from './modules/audio.mjs';
 import {robotSetup,RobotError} from './roborock.mjs';
@@ -40,13 +43,15 @@ import {checkHomeePorts} from './ports.mjs';
 import {withdraw} from './outputs/mqtt.mjs';
 import {eventLog} from './event-log.mjs';
 const {config,creds,identity}=init();
+const calendars=calendarService(dir);
 const journal=eventLog(dir+'/live-log.sqlite');
 function trace(direction,text,id,kind){
   const device=config.devices?.find(d=>d.id===id);
   journal.append({direction,text,id:device?.id,name:device?.name,kind:device?.module||kind});
 }
 const port=Number(process.env.PANEL_PORT||8100);
-const audio=audioService(config,port,{trace});
+const echo=echoService();
+const audio=audioService(config,port,{trace,echo});
 const hook=audioWebhook(config,workerRequest,()=>busy);
 const robots=robotSetup(),appliances=homeConnect(),zui=waveHost();
 const zwave=waveSetup(),manageWave=wavePair(zwave.invalidate),bosch=boschSetup(),sonos=sonosSetup();
@@ -54,12 +59,59 @@ let boschScanning=false;
 const motion=motionSetup(),velux=veluxSetup();
 let searching,scanning=false,veluxScanning=false;
 let child, wanted=runnable(config), busy=false, seq=0, retry;
+const radio=receiver(command=>{
+  if(child?.connected)child.send({view:'enocean',command},()=>{});
+});
+const deviceStreams=new Set();
+function addRuns(rows){
+      for(const row of rows)if(row.kind==='roborock'){
+        const programs=config.devices.find(d=>d.id===row.id)?.programs||[];
+        row.runs=Object.fromEntries(programs.filter(p=>!p.deleted&&robotRuns[p.id]).map(p=>[p.id,robotRuns[p.id]]));
+      }
+}
+function writeLive(res,payload){
+  if(res.destroyed||res.writableEnded)return;
+  if(res.writableLength>1024*1024)return res.destroy();
+  res.write(JSON.stringify(payload)+'\n');
+}
+function broadcast(payload){
+  for(const res of deviceStreams)if(res.liveReady)writeLive(res,payload);
+}
+let heartbeat;
+async function deviceStream(res){
+  if(!child?.connected){res.writeHead(503);res.end();return}
+  res.writeHead(200,{'Content-Type':'application/x-ndjson','X-Accel-Buffering':'no','Cache-Control':'no-store'});
+  if(!deviceStreams.size){
+    child.send({view:'deviceStream',command:true},()=>{});
+    heartbeat=setInterval(async ()=>{
+      const status=await workerRequest('status');
+      if(status)broadcast({status});
+      else closeStreams();
+    },15000);
+  }
+  deviceStreams.add(res);
+  res.once('close',()=>{
+    deviceStreams.delete(res);
+    if(!deviceStreams.size){
+      clearInterval(heartbeat);
+      if(child?.connected)child.send({view:'deviceStream',command:false},()=>{});
+    }
+  });
+  const initial=await workerRequest('devices');
+  if(!initial?.ready)return res.end();
+  addRuns(initial.devices);
+  writeLive(res,{initial});
+  res.liveReady=true;
+}
+function closeStreams(){
+  for(const res of deviceStreams)res.end();
+}
 const waiting=new Map();
 const sonosSubscriptions=sonosEvents({port:()=>server.address().port,trace,
   deliver:command=>{
     if(child?.connected)child.send({view:'sonos-event',command},()=>{});
   }});
-const files={'/automations.js':'text/javascript','/automations.css':'text/css','/audio.js':'text/javascript','/roborock.js':'text/javascript','/homeconnect.js':'text/javascript','/expert.js':'text/javascript','/zwave.js':'text/javascript','/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
+const files={'/echo.js':'text/javascript','/calendar.js':'text/javascript','/calendar.css':'text/css','/automations.js':'text/javascript','/automations.css':'text/css','/audio.js':'text/javascript','/roborock.js':'text/javascript','/homeconnect.js':'text/javascript','/expert.js':'text/javascript','/zwave.js':'text/javascript','/sonos.js':'text/javascript','/bosch-profiles.js':'text/javascript','/bosch.js':'text/javascript','/modbus.js':'text/javascript','/sources.js':'text/javascript','/hue':'text/html','/manager.js':'text/javascript','/manager.css':'text/css','/':'text/html','/panel.js':'text/javascript','/monitor.js':'text/javascript',
   '/panel.css':'text/css','/monitor.css':'text/css','/bridge.svg':'image/svg+xml'};
 const basic='Basic '+Buffer.from('admin:'+creds.admin).toString('base64');
 
@@ -71,6 +123,7 @@ function recordRun(robot,message){
   const ids=new Set(config.devices?.flatMap(d=>d.programs?.filter(p=>!p.deleted).map(p=>p.id)||[]));
   if(!ids.has(robot.programId))return;
   robotRuns[robot.programId]={time:Date.now(),message};
+  broadcast({programId:robot.programId,run:robotRuns[robot.programId]});
   for(const key of Object.keys(robotRuns))if(!ids.has(Number(key)))delete robotRuns[key];
   try{atomic(historyFile,JSON.stringify(robotRuns))}catch{console.warn('Roborock-Verlauf nicht gespeichert.')}
 }
@@ -80,9 +133,31 @@ function start(){
   wanted=true;
   const proc=fork(new URL('./worker.mjs',import.meta.url),[],{execArgv:[],env:{...process.env,VHIH_LOG_IPC:'1'}});
   child=proc;
+  proc.send({view:'enocean',command:radio.status()},()=>{});
   const watches=new Map();
   proc.once('exit',()=>{sonosSubscriptions.close();for(const w of watches.values())w.abort()});
-  proc.on('message',({id,data,watch,robot,audio:job,event,sonosWatch,boschBatteries})=>{
+  proc.on('message',({id,data,watch,robot,echo:command,audio:job,event,sonosWatch,boschBatteries,device,inventoryChanged,rocker})=>{
+    if(command){
+      const {id,nodeId,uid,op,slot}=command;
+      const d=config.devices?.find(d=>d.enabled&&d.module==='echo'&&d.id===nodeId&&d.source.uid===uid);
+      const reply=(error,data)=>{if(proc.connected)proc.send({view:'echo',command:{id,error,data}},()=>{})};
+      if(!d||child!==proc||!['play','volume','stop','pause','state','station'].includes(op))return reply('Echo nicht verfügbar.');
+      const value=op==='station'?d.source.stations.find(s=>s.slot===slot):command.value;
+      Promise.resolve().then(()=>echo.request({uid,op,value})).then(data=>reply(null,data),e=>reply(e instanceof AudioError?e.message:'Amazon nicht erreichbar.'));
+      return;
+    }
+    if(rocker){
+      const d=config.devices?.find(d=>d.id===rocker.nodeId&&d.enabled&&d.module==='enocean'&&d.source.kind==='fsb');
+      const reply=ok=>{if(proc.connected)proc.send({view:'enocean',command:{ticket:rocker.ticket,ok}},()=>{})};
+      if(!d||child!==proc||!d.source.channel||d.source.sender!==rocker.sender||d.source.channel!==rocker.channel)return reply(false);
+      radio.press(d.source.channel,rocker.up).then(reply,()=>reply(false));
+      return;
+    }
+    if(inventoryChanged)return closeStreams();
+    if(device){
+      addRuns([device]);
+      return broadcast({device});
+    }
     if(boschBatteries){
       const upgrade=()=>{
         if(child!==proc||!wanted||!proc.connected)return;
@@ -135,6 +210,7 @@ function start(){
   proc.on('error',err=>console.error('Bridge-Prozess',err.code));
   proc.on('exit',()=>{
     child=null;
+    closeStreams();
     for(const finish of waiting.values())finish(null);
     if(wanted)retry=setTimeout(start,10000);
   });
@@ -226,6 +302,14 @@ async function api(req,res){
     const ip=req.socket.localAddress?.replace(/^::ffff:/,'');
     return json({...hook.status(),lan:localIp(ip)?'http://'+ip+':'+req.socket.localPort:''});
   }
+  if(req.method==='GET'&&path==='/api/devices/live')return deviceStream(res);
+  if(req.method==='GET'&&path==='/api/enocean/trace'){
+    const after=url.searchParams.get('after');
+    const sender=(url.searchParams.get('sender')||'').toUpperCase();
+    if(sender&&!/^[A-F0-9]{8}$/.test(sender))return error('Sender-ID prüfen.');
+    return json(radio.trace(after===null?null:Number(after),config.devices,sender));
+  }
+  if(req.method==='GET'&&path==='/api/enocean')return json({...radio.status(),shutters:radio.recentShutters()});
   if(req.method==='GET'&&path==='/api/audio')return json(audio.status());
   if(req.method==='POST'&&path==='/api/audio/upload'){
     try{return json(await audio.upload(req,url.searchParams.get('name')))}
@@ -254,24 +338,48 @@ async function api(req,res){
     }
     const data=await workerRequest(view);
     if(data&&view==='devices'){
-      for(const row of data.devices||[])if(row.kind==='roborock'){
-        const programs=config.devices.find(d=>d.id===row.id)?.programs||[];
-        row.runs=Object.fromEntries(programs.filter(p=>!p.deleted&&robotRuns[p.id]).map(p=>[p.id,robotRuns[p.id]]));
-      }
+      addRuns(data.devices||[]);
     }
     if(data)return json(data);
     return error('Dienst nicht bereit',503);
   }
-  if(req.method!=='POST'||!['/api/automations','/api/audio/probe','/api/audio/preview','/api/audio/install','/api/audio/remove','/api/audio/test','/api/roborock/selection','/api/roborock/clean','/api/roborock/code','/api/roborock/login','/api/roborock/search','/api/homeconnect/pair','/api/homeconnect/search','/api/zwave/install','/api/zwave/manage','/api/zwave/search','/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
+  if(req.method!=='POST'||!['/api/echo','/api/calendar','/api/enocean/probe','/api/automations','/api/audio/probe','/api/audio/preview','/api/audio/install','/api/audio/remove','/api/audio/test','/api/roborock/selection','/api/roborock/clean','/api/roborock/code','/api/roborock/login','/api/roborock/search','/api/homeconnect/pair','/api/homeconnect/search','/api/zwave/install','/api/zwave/manage','/api/zwave/search','/api/sonos/search','/api/bosch/inspect','/api/bosch/search','/api/mqtt/test','/api/modbus/test','/api/velux/pair','/api/velux/search','/api/motion/search','/api/config','/api/control','/api/modules','/api/output'].includes(path))return error('Unbekannter Pfad',404);
   if(!req.headers['content-type']?.startsWith('application/json'))return error('JSON erwartet',415);
   if(path!=='/api/automations'&&(busy||(veluxScanning&&path!=='/api/control')))return error('Aktion läuft bereits',409);
   let raw='';
   req.setEncoding('utf8');
-  const limit=['/api/mqtt/test','/api/modules'].includes(path)?196608:32768;
+  const limit=path==='/api/calendar'?3*1024*1024:['/api/mqtt/test','/api/modules'].includes(path)?196608:32768;
   for await(const part of req){raw+=part;if(raw.length>limit)return error('Anfrage zu groß',413)}
   let input;
   try{input=JSON.parse(raw)}catch{return error('Ungültiges JSON')}
   if((busy||(veluxScanning&&path!=='/api/control'))&&!(path==='/api/automations'&&['stop','runs'].includes(input?.op)))return error('Aktion läuft bereits',409);
+  if(path==='/api/echo'){
+    try{return json(await echo.api(input?.op))}
+    catch(e){return error(e instanceof AudioError?e.message:'Echo-Anbindung prüfen.')}
+  }
+  if(path==='/api/calendar'){
+    if(!['list','feed','filter','refresh','delete'].includes(input?.op))return error('Kalenderaktion ungültig.');
+    try{return json(await calendars.request(input)||{error:'Kalender fehlt.'})}
+    catch(e){return error(e.code?'Kalender konnte nicht gespeichert werden.':e.message)}
+  }
+  if(path==='/api/enocean/probe'){
+    const {channel,up,nodeId,revision}=input||{};
+    if(!Number.isInteger(channel)||channel<1||channel>127||typeof up!=='boolean')return error('Sendekanal und Richtung prüfen.');
+    if(revision!==(config.revision||0))return error('Bestand geändert. Bitte neu laden.',409);
+    const devices=(config.devices||[]).filter(d=>d.module==='enocean');
+    const current=devices.find(d=>d.id===nodeId);
+    if(nodeId!=null&&(!current?.enabled||current.source.kind!=='fsb'))return error('Aktor nicht verfügbar.');
+    if(devices.some(d=>d!==current&&d.source.channel===channel))return error('Sendekanal bereits vergeben.',409);
+    if(!radio.status().usb?.online)return error('USB-Stick nicht bereit.',409);
+    trace('toBackend','Aktor-ID suchen · Kanal '+channel+' · '+(up?'Auf':'Ab'),nodeId,'enocean');
+    try{
+      const result=await radio.probe(channel,up);
+      const note=!result.sent?'Senden unbestätigt':result.ambiguous?'Mehrere Sender':result.sender?
+        result.sender+(result.stopped?' · Stopp bestätigt':result.ended?' · Endlage':' · Stopp unbestätigt'):'Keine passende Fahrmeldung';
+      trace(result.sender?'fromBackend':'error','Aktor-ID · '+note,nodeId,'enocean');
+      return json(result);
+    }catch{return error('EnOcean-Stick beschäftigt oder Verbindung unterbrochen.',409)}
+  }
   if(path==='/api/automations'){
     const result=await workerRequest('automations',input);
     if(!result)return error('Bitte zunächst ein Gerät einrichten und den Dienst starten.',503);
@@ -387,12 +495,12 @@ async function api(req,res){
   if(path==='/api/control'){
     const {nodeId,rid,type,value,instance=0}=input||{};
     if(!Number.isInteger(instance)||instance<0||instance>999||
-      (instance&&!(rid==='zwave-'+nodeId&&[1,2].includes(type))&&!(type===1&&['audio-'+nodeId,'shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId,'sonos-'+nodeId,'roborock-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
+      (instance&&type!==177&&!(rid==='zwave-'+nodeId&&[1,2].includes(type))&&!(type===1&&['echo-'+nodeId,'audio-'+nodeId,'shelly-'+nodeId,'mqtt-'+nodeId,'bosch-'+nodeId,'sonos-'+nodeId,'roborock-'+nodeId].includes(rid))))return error('Ungültiger Kanal');
     if(!Number.isSafeInteger(nodeId)||typeof rid!=='string'||!rid||!Number.isFinite(value)||
       !(type===6?rid==='bosch-'+nodeId&&value>=5&&value<=30&&Number.isInteger(value*2):
-        [1,2,23,42,15,135].includes(type)&&Number.isInteger(value)))
+        type===177?instance>0&&[0,1].includes(value):[1,2,23,42,15,135].includes(type)&&Number.isInteger(value)))
       return error('Ungültiger Gerätebefehl');
-    if([15,135].includes(type)&&!['motionblinds-'+nodeId,'velux-'+nodeId].includes(rid))return error('Ungültiger Antrieb');
+    if([15,135].includes(type)&&!(type===135&&rid==='enocean-'+nodeId)&&!['motionblinds-'+nodeId,'velux-'+nodeId].includes(rid))return error('Ungültiger Antrieb');
     const result=await workerRequest('control',{nodeId,rid,type,value,instance});
     if(!result)return error('Keine Antwort vom Bridge-Dienst.',503);
     return result.ok?json({ok:true,confirmed:result.confirmed}):error(result.error,result.status);
@@ -444,6 +552,7 @@ async function api(req,res){
       if(input?.revision!==(config.revision||0))return error('Liste wurde geändert. Bitte neu laden.',409);
       let updated,commit,hue;
       try{
+        if(input.teachFsb)return error('Bitte Seite neu laden und Aktor-ID vor dem Speichern ermitteln.');
         if(input.action==='delete'){
           updated=changeDevice(config,input);
         }else if(input.action==='robot-program'){
@@ -481,6 +590,10 @@ async function api(req,res){
             const old=config.devices?.find(d=>d.id===input.id)?.source;
             if(input.action!=='edit'||!old||input.source?.host!==old.host||input.source?.mac!==old.mac)
               return error('Bitte zuerst die Geräte abfragen.');
+          }
+          if(input.module==='echo'&&input.action==='add'){
+            const {devices}=await echo.api('status');
+            if(!devices?.some(d=>d.uid===input.source?.uid))throw Error('Bitte Echo neu auswählen.');
           }
           updated=changeDevice(config,input);
           if(input.module==='audio'&&['add','edit'].includes(input.action)){
@@ -539,7 +652,9 @@ server.listen(port,process.env.PANEL_BIND||'0.0.0.0',()=>{
   if(wanted)start();
 });
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{
+  closeStreams();
   server.close();
+  echo.stop();
   robots.close();
   await stop();
   journal.close();

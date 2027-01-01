@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libstd
     && /opt/roborock/bin/python -B -c "from piper_tts import PiperVoice; from sonos_websocket import SonosWebsocket"
 FROM runtime-amd64 AS runtime-arm64
 FROM runtime-${TARGETARCH} AS bridge
-RUN if command -v apk >/dev/null; then apk add --no-cache openssl; else apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*; fi
+RUN if command -v apk >/dev/null; then apk add --no-cache openssl; else apt-get update && apt-get install -y --no-install-recommends util-linux openssl && rm -rf /var/lib/apt/lists/*; fi
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force

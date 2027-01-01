@@ -1,3 +1,4 @@
+import {normalizeEcho} from './modules/echo.mjs';
 import {normalizeAudio} from './modules/audio.mjs';
 import {address} from './modules/zwave-client.mjs';
 import {recommendedSlots,profilesFor} from './modules/bosch-fields.mjs';
@@ -13,9 +14,12 @@ export const catalog=[
   {id:'roborock',name:'Roborock',description:'Saugroboter über das Roborock-Konto verbinden. Reinigung starten, pausieren und zur Station schicken.'},
   {id:'homeconnect',name:'Bosch Home Connect',description:'Hausgeräte über das Home-Connect-Konto verbinden. Betrieb, Tür und Programmfortschritt verfolgen.'},
   {id:'zwave',name:'Z-Wave JS UI',description:'Verbundene Geräte vom lokalen Z-Wave JS Server abrufen, auswählen und steuern.'},
-  {id:'audio',name:'Sprachausgabe & Audio',description:'Durchsagen und Audiodateien auf Sonos abspielen. Taster für homee und MQTT anlegen.'},
+  {id:'audio',name:'Sprachausgabe & Audio',description:'Texte auf Sonos und Echo ausgeben, Audiodateien auf Sonos abspielen. Taster für homee und MQTT anlegen.'},
+  {id:'enocean',name:'EnOcean',description:'Fenstergriffe, Kontakte, Bewegungsmelder, Klimasensoren und FT55 empfangen. Eltako FSB61NP steuern (Beta).'},
+  {id:'echo',name:'Amazon Echo',description:'Echo über Amazon.de verbinden. Radiosender speichern, Wiedergabe steuern und Texte über Alexa ausgeben.'},
   {id:'sonos',name:'Sonos',description:'Lautsprecher im Heimnetz finden, Räume auswählen und die Wiedergabe steuern.'},
   ...sources,
+  {id:'virtual_button',name:'Virtueller Taster',description:'Automationen per Tastendruck auslösen und Impulse an homee senden.'},
   {id:'demo_default',name:'Testlicht',description:'Ein virtuelles Licht anlegen und ohne zusätzliche Hardware schalten und dimmen.'}
 ];
 
@@ -41,7 +45,7 @@ export function changeDevice(cfg,input){
     if(index<0||!Number.isSafeInteger(input.id)||!catalog.some(m=>m.id===module&&module!=='hue'))
       throw Error('Gerät oder Modul stimmt nicht überein. Bitte die Liste neu laden.');
     const device=devices[index];
-    if(module==='sonos'){
+    if(module==='sonos'||module==='echo'){
       const linked=devices.filter(d=>d.module==='audio'&&d.source.items.some(i=>i.targets.includes(device.id)));
       if(linked.length)throw Error('Dieser Raum wird noch für Ansagen verwendet. Bitte zuerst die Ausgabegeräte ändern bei '+linked.map(d=>d.name+' (#'+d.id+')').join(', ')+'.');
     }
@@ -100,6 +104,53 @@ export function changeDevice(cfg,input){
       delete device.fields;
       delete device.meters;
     }
+    if(module==='enocean'){
+      let sender=String(input.source?.sender??'').trim().replace(/[: -]/g,'').toUpperCase();
+      const kind=input.source?.kind;
+      if(['contact','climate'].includes(kind)&&/^0000[A-F0-9]{8}$/.test(sender))sender=sender.slice(4);
+      if(!/^[A-F0-9]{8}$/.test(sender)||['00000000','FFFFFFFF'].includes(sender)||
+         !['handle','contact','ft55','climate','motion','fsb'].includes(kind))throw Error('EnOcean-Sender-ID und Profil prüfen.');
+      if(current&&kind!==current.source.kind)throw Error('Für ein anderes Profil bitte ein neues Gerät anlegen.');
+      if(devices.some(d=>d!==device&&d.module===module&&d.source.sender===sender))throw Error('Dieser Sender ist bereits angelegt.');
+      const rocker=input.source.rocker??current?.source.rocker??'double';
+      if(kind==='ft55'&&!['single','double'].includes(rocker))throw Error('Bitte Einzel- oder Doppelwippe auswählen.');
+      const single=kind==='ft55'&&rocker==='single';
+      if(single&&current?.expert&&current.source.rocker!=='single'){
+        const plan=device.expert;
+        // Keep the A slot if both sides were selected. Map B-only plans to I/O.
+        const base=device.id*10;
+        const fold=id=>id===base+3||id===base+4?id-2:id;
+        const selected=new Set(plan.fields.map(f=>f.id));
+        plan.fields=plan.fields.filter(f=>fold(f.id)===f.id||!selected.has(fold(f.id)))
+          .map(f=>({...f,id:fold(f.id),read:fold(f.read)}));
+      }
+      const previous=current?.source;
+      device.source=single?{sender,kind,rocker}:{sender,kind};
+      if(kind==='fsb'){
+        const channel=input.source.channel??previous?.channel??0;
+        if(!Number.isInteger(channel)||channel<0||channel>127)throw Error('EnOcean-Sendekanal 1 bis 127 oder 0 für nur Empfang wählen.');
+        if(channel&&devices.some(d=>d!==device&&d.module==='enocean'&&d.source.channel===channel))throw Error('Dieser EnOcean-Sendekanal ist bereits vergeben.');
+        device.source.channel=channel;
+        const travel=input.source.travel===undefined&&sender===previous?.sender?previous.travel:input.source.travel;
+        if(travel!=null){
+          if(![travel.up,travel.down].every(v=>Number.isFinite(v)&&v>=1&&v<=205&&Number.isInteger(v*10)))
+            throw Error('Beide Fahrzeiten von 1 bis 205 Sekunden mit höchstens einer Nachkommastelle angeben.');
+          device.source.travel={up:travel.up,down:travel.down};
+        }
+      }
+      if(kind==='motion'){
+        const seconds=input.source.resetSeconds??previous?.resetSeconds??120;
+        if(!Number.isInteger(seconds)||seconds<0||seconds>86400)throw Error('Rücksetzzeit in ganzen Sekunden von 0 bis 86400 angeben.');
+        device.source.resetSeconds=seconds;
+      }
+      if(kind==='contact'){
+        if((input.source.model??previous?.model)==='emcsa')device.source.model='emcsa';
+        if((input.source.climate??previous?.climate)===true)device.source.climate=true;
+        else if(previous?.climate&&device.expert?.fields.some(f=>[f.id,f.read].some(id=>id>=device.id*10+3)))
+          throw Error('Bitte Temperatur und Luftfeuchte zuerst aus der vHiH-Expertenzuordnung entfernen.');
+      }
+      input={...input,write:false};
+    }
     if(module==='roborock'){
       const source=current?.source||input.source;
       if(!/^[a-f0-9]{64}$/.test(source?.key)||devices.some(d=>d!==device&&d.module===module&&d.source.key===source.key))
@@ -121,6 +172,10 @@ export function changeDevice(cfg,input){
         throw Error('Dieser Z-Wave-Knoten ist bereits angelegt.');
       device.source=source;
       if(!source.points.some(p=>p.writable))input={...input,write:false};
+    }
+    if(module==='echo'){
+      device.source=normalizeEcho(input.source,current?.source);
+      if(devices.some(d=>d!==device&&d.module==='echo'&&d.source.uid===device.source.uid))throw Error('Echo ist bereits angelegt.');
     }
     if(module==='audio')device.source=normalizeAudio(input.source,devices,current?.source);
     if(module==='sonos'){

@@ -164,6 +164,22 @@ const openExpert=(()=>{
       };
     }
     reset.onclick=()=>draw(null,true);
+    if(d.heatitTest){
+      const box=el('div',null,'explain');
+      box.append(el('strong','Heatit · Vier-Tasten-Fernbedienung · Profil 26 (Test)'),
+        el('p','Nur Tasten 1–4 und LEDs 1–4 an homee übergeben. Für externe LED-Steuerung den jeweiligen Parameter 4–7 in Z-Wave JS UI auf 0 stellen. Bestehende Homeegramme vor dem Speichern prüfen.'));
+      const buttons=el('div',null,'toolrow');
+      for(const [type,title] of [[9,'Status-LED · Typ 9'],[1,'An/Aus · Typ 1']]){
+        const btn=el('button',title);
+        btn.type='button';
+        btn.onclick=()=>draw({...d.heatitTest,name:area.querySelector('input').value,
+          fields:d.heatitTest.fields.map(f=>f.editable?{...f,type}:f)});
+        buttons.append(btn);
+      }
+      const restore=el('button','Auswahl zurücksetzen');
+      restore.type='button';restore.onclick=()=>draw(d.existing);
+      buttons.append(restore);box.append(buttons);section.insertBefore(box,area);
+    }
     draw(d.existing);
     return {section,get:()=>({id:d.id,rid:d.rid,extraKeys:d.extraKeys,plan:readPlan()})};
   }
@@ -178,7 +194,7 @@ const openExpert=(()=>{
     const content=el('div');
     form.append(el('h2','vHiH-Expertenmodus'),el('p','Wähle die Attribute für homee. Als Statusquelle ist jedes Attribut dieses Geräts wählbar. Das Steuerziel bleibt separat eingestellt. Typ und Einheit gelten für homee. Werte werden nicht umgerechnet. Nur kompatible Steuerziele erlauben editable 1.','explain'),content,status,footer);
     dialog.replaceChildren(form);dialog.showModal();dialog.scrollTop=0;
-    dialog.onclose=()=>{if(dialog.firstChild===form)dialog.replaceChildren()};
+    dialog.onclose=()=>{if(!dialog.open&&dialog.firstChild===form)dialog.replaceChildren()};
     try{
       const response=await fetch('/api/modules',{method:'POST',headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},
         body:JSON.stringify({...payload,preview:true}),redirect:'error',signal:AbortSignal.timeout(18000)});

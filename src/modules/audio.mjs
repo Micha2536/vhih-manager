@@ -16,7 +16,7 @@ export function normalizeAudio(input,devices,previous){
     check(typeof name==='string'&&name.trim()&&name.length<=60&&!/[\x00-\x1f]/.test(name)&&!names.has(name.trim().toLowerCase()),'Eindeutigen Namen je Durchsage angeben.');
     names.add(name.trim().toLowerCase());
     check(Array.isArray(targets)&&targets.length&&targets.length<=12&&new Set(targets).size===targets.length&&
-      targets.every(id=>devices.some(d=>d.id===id&&d.module==='sonos'&&d.enabled)),'Aktiven Sonos-Raum auswählen.');
+      targets.every(id=>devices.some(d=>d.id===id&&(d.module==='sonos'||kind==='speech'&&d.module==='echo')&&d.enabled)),'Aktiven Lautsprecher auswählen. Dateien benötigen Sonos.');
     const slot=item.slot??next++;
     check(Number.isInteger(slot)&&slot>=1&&slot<990&&!slots.has(slot)&&(item.slot==null||previous?.items.some(p=>p.slot===slot)),'Ungültige Taster-ID.');
     slots.add(slot);
@@ -30,6 +30,7 @@ export function normalizeAudio(input,devices,previous){
       if(item.interruptRadio===true)row.interruptRadio=true;
     }
     if(kind==='speech'){
+      if(item.announcement===true)row.announcement=true;
       check(voices.includes(voice)&&typeof text==='string'&&text.trim()&&text.length<=400,'Stimme und Text mit bis zu 400 Zeichen angeben.');
       if(item.hook){
         const path=item.hook.path;

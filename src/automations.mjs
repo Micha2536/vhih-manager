@@ -1,3 +1,6 @@
+import {calendarIndex} from './calendar.mjs';
+import {calendarStep} from './calendar-time.mjs';
+import {dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {atomic,read} from './storage.mjs';
@@ -24,21 +27,24 @@ function channels(model){
     const controls=model.controls.get(node.id);
     // Hue may report extra controls after pairing. Keep the paired node unchanged.
     const extra=hue?Object.keys(controls||{}).map(Number)
-      .filter(type=>!node.attributes.some(a=>a.type===type))
+      .filter(type=>Number.isInteger(type)&&!node.attributes.some(a=>a.type===type&&!a.instance))
       .map(type=>({type,editable:1,unit:type===42?'ct':type===2?'%':'',actionOnly:true})):[];
     for(const a of [...node.attributes,...extra]){
-      const impulse=a.type===304&&['audio','roborock'].includes(kind);
+      // Type 40 mirrors the same press for homee. Keep one key for cycle detection.
+      if(kind==='virtual_button'&&a.type===40)continue;
+      const impulse=a.type===304&&['virtual_button','echo','audio','roborock'].includes(kind);
       const type=impulse?1:a.type;
       const instance=a.instance||0;
       const target=controls?.[instance?type+':'+instance:type];
       const key=JSON.stringify([rid??row.pins?.[a.id],node.id,a.id,a.type,instance]);
       const text=a.unit==='text';
       const writable=!!(rid&&a.editable&&target&&!text);
-      const momentary=a.type===304||(hue&&type===177)||(kind==='sonos'&&type===1&&instance>1);
-      const info={key,device:node.name,nodeId:node.id,kind,name:hue&&type===177?names[177]:a.name||names[a.type]||'Typ '+a.type,
-        canToggle:writable&&!momentary&&!a.actionOnly&&a.type===1&&target.min===0&&target.max===1,
+      const identify=hue&&type===177&&!instance;
+      const momentary=a.type===304||identify||(kind==='sonos'&&type===1&&instance>1);
+      const info={key,device:node.name,nodeId:node.id,kind,name:identify?names[177]:a.name||names[a.type]||'Typ '+a.type,
+        canToggle:writable&&!momentary&&!a.actionOnly&&(a.type===1||(hue&&type===177&&instance>0))&&target.min===0&&target.max===1,
         canCopy:writable&&!momentary,canSource:!text&&!momentary&&!a.actionOnly,
-        actionOnly:!!a.actionOnly,identify:hue&&type===177,
+        actionOnly:!!a.actionOnly,identify,effect:hue&&type===177&&instance>0,
         instance,type:a.type,text,writable,unit:a.unit==='%25'?'%':a.unit==='%C2%B0C'?'°C':a.unit,
         min:impulse?1:target?.min??a.minimum,max:target?.max??a.maximum,step:type===6?0.5:1};
       const online=()=>!row.missing&&node.state===1;
@@ -87,9 +93,17 @@ function normalize(input,map,rules,id,allowRepair=false){
     return info;
   }
   function check(item,trigger=false){
+    if(item.calendar!==undefined){
+      valid(typeof item.calendar==='string'&&item.calendar,'Kalenderfilter auswählen.');
+      return calendarStep(item,trigger);
+    }
     if(item.automation!==undefined)return link(item,trigger?events:['running','idle','enabled','disabled']);
     const {key,op,value}=item,info=field(item);
     valid(!info.actionOnly,'Dieser Kanal kann nur als Aktion verwendet werden.');
+    if(trigger&&info.kind==='virtual_button'){
+      valid(op==='eq'&&value===1,'Ein virtueller Taster löst beim Drücken aus.');
+      return {key,op,value};
+    }
     if(trigger&&crossing(op)){
       const holdSeconds=item.holdSeconds===undefined?0:item.holdSeconds;
       valid(Number.isFinite(value),'Numerischen Grenzwert eingeben.');
@@ -126,6 +140,7 @@ function normalize(input,map,rules,id,allowRepair=false){
     }
     const info=field(item);
     const result={key};
+    if(item.skipOffline===true)result.skipOffline=true;
     if(seconds)result.delaySeconds=seconds;
     if(item.mode==='toggle'){
       valid(info.canToggle,'Umschalten ist nur bei Ein/Aus-Schaltern mit Rückmeldung möglich.');
@@ -189,13 +204,22 @@ function migrateSequence(node){
 }
 
 export function automations({runtime,monitor,file,now=Date.now}){
+  const calendar=calendarIndex(dirname(file)+'/calendar.json');
+  const firedFile=file+'.calendar';
+  const fired=existsSync(firedFile)?read(firedFile):{};
+  calendar.refresh();
+  function validate(...args){
+    const rule=normalize(...args);
+    for(const s of [...rule.triggers,...references(rule,true)])if(s.calendar!==undefined)calendar.get(s);
+    return rule;
+  }
   let state={revision:0,rules:[]},map=new Map(),index=new Map();
   const previous=new Map(),jobs=new Map(),results=new Map(),last=new Map(),minutes=new Map();
   if(existsSync(file)){
     state=read(file);
     valid(Array.isArray(state.rules)&&Number.isSafeInteger(state.revision));
     for(const rule of state.rules)valid(rule&&Array.isArray(rule.triggers)&&Array.isArray(rule.conditions)&&
-      Array.isArray(rule.then)&&Array.isArray(rule.otherwise)&&rule.triggers.every(t=>t&&(t.manual===true||t.automation&&events.includes(t.op)||t.op==='changed'||crossing(t.op)||Object.hasOwn(compare,t.op)||Array.isArray(t.days))));
+      Array.isArray(rule.then)&&Array.isArray(rule.otherwise)&&rule.triggers.every(t=>t&&(t.manual===true||t.calendar||t.automation&&events.includes(t.op)||t.op==='changed'||crossing(t.op)||Object.hasOwn(compare,t.op)||Array.isArray(t.days))));
   }
   for(const rule of state.rules)if(!rule.schedule){
     migrateSequence(rule);
@@ -219,7 +243,7 @@ export function automations({runtime,monitor,file,now=Date.now}){
   function problem(rule){
     const missing=[...new Set(links(rule).map(s=>s.missingName).filter(Boolean))];
     if(missing.length)return 'Verknüpfung fehlt · „'+missing.join('“, „')+'“ gelöscht. Bitte ersetzen oder entfernen.';
-    try{normalize(rule,map,state.rules,rule.id);return null}catch(e){return e.message}
+    try{validate(rule,map,state.rules,rule.id);return null}catch(e){return e.message}
   }
   function rebuild(){
     const old=map;
@@ -242,6 +266,7 @@ export function automations({runtime,monitor,file,now=Date.now}){
   const find=id=>state.rules.find(r=>r.id===id);
   function branch(rule){
     const tests=rule.conditions.map(c=>{
+      if(c.calendar)return calendar.check(c,now());
       if(c.automation){
         const target=find(c.automation);
         valid(target,'Verknüpfte Automation fehlt.');
@@ -331,31 +356,38 @@ export function automations({runtime,monitor,file,now=Date.now}){
           run(listener,'Start von '+rule.name,'triggered',chain);
       }
       if(job.signal.aborted)return;
-      let count=0;
-      function schedule(node,depth){
+      let count=0,skipped=0;
+      const omitted=Symbol('omitted');
+      function skip(label){
+        skipped++;
+        monitor.record('automation',rule.name+' · '+label+' · übersprungen');
+        return omitted;
+      }
+      function schedule(node,depth,parent=''){
         const path=branch(node);
         if(node.conditions.length)log(rule,'Bedingung '+depth+' · '+(path==='then'?'Wahr (Dann)':'Falsch (Sonst)'));
         const tasks=[];
-        for(const action of node[path]){
+        for(const [index,action] of node[path].entries()){
+          const step=parent+(path==='then'?'Dann':'Sonst')+' '+(index+1);
           if(job.signal.aborted)break;
           const prior=tasks[action.after-1];
           const start=()=>{
             if(job.signal.aborted)return;
-            if(action.conditions)return schedule(action,depth+1);
+            if(action.conditions)return schedule(action,depth+1,step+' → ');
             if(action.automation&&!action.delaySeconds){
               controlFlow(action,rule,chain);
               count++;
               return;
             }
-            return perform(action);
+            return perform(action,step);
           };
           // Attach each continuation only to its chosen predecessor.
-          try{tasks.push(prior?prior.then(start):start())}
+          try{tasks.push(prior?prior.then(result=>result===omitted?skip(step+' · Vorgänger übersprungen'):start()):start())}
           catch(error){tasks.push(Promise.reject(error));break}
         }
-        if(tasks.some(Boolean))return Promise.all(tasks);
+        if(tasks.some(Boolean))return Promise.all(tasks).then(results=>results.includes(omitted)?omitted:undefined);
       }
-      async function perform(action){
+      async function perform(action,step){
         const seconds=action.delaySeconds||action.delay;
         const task={action:action.automation?{automation:action.automation,op:action.op}:action.key?{key:action.key,value:action.value,mode:action.mode,sourceKey:action.sourceKey}:null};
         job.tasks.add(task);
@@ -363,7 +395,8 @@ export function automations({runtime,monitor,file,now=Date.now}){
           if(seconds){
             task.duration=seconds;
             task.until=now()+seconds*1000;
-            log(rule,'Wartet '+seconds+' s · '+(find(action.automation)?.name||map.get(action.key)?.info.device||'Ablauf'));
+            task.label=step+' · '+(find(action.automation)?.name||map.get(action.key)?.info.device||'Ablauf');
+            log(rule,task.label+' · Wartet '+seconds+' s');
             await wait(seconds,job.signal);
             if(job.signal.aborted||action.delay)return;
             task.until=null;
@@ -371,20 +404,34 @@ export function automations({runtime,monitor,file,now=Date.now}){
           if(action.automation)controlFlow(action,rule,chain);
           else{
             const c=map.get(action.key);
-            valid(c?.online(),'Ziel nicht erreichbar. Ablauf gestoppt.');
+            valid(c,step+' · Ziel fehlt. Ablauf gestoppt.');
+            const target=step+' · '+c.info.device+' #'+c.info.nodeId+' · '+c.info.name;
+            const online=c.online();
+            if(!online&&action.skipOffline)return skip(target+' · Ziel nicht erreichbar');
+            valid(online,target+' · Ziel nicht erreichbar. Ablauf gestoppt.');
             const value=actionValue(action,c);
             monitor.record('automation',rule.name+' → '+c.info.name,c.info.nodeId,c.info.actionOnly?undefined:c.a.id,value,c.info.type);
             const result=await runtime.control({...c.command,value,sender:'Automation · '+rule.name});
             if(job.signal.aborted)return;
-            valid(result?.ok&&result.confirmed!==false,'Befehl fehlgeschlagen oder unbestätigt. Ablauf gestoppt.');
+            valid(result?.ok&&result.confirmed!==false,target+' · '+(c.info.kind==='zwave'&&result?.error?
+              result.error+' Ablauf gestoppt.':'Befehl fehlgeschlagen oder unbestätigt. Ablauf gestoppt.'));
           }
           count++;
         }finally{job.tasks.delete(task)}
       }
       const pending=schedule(rule,1);
       if(pending)await pending;
-      if(!job.signal.aborted)log(rule,count?'Ausgeführt · '+count+(count===1?' Befehl':' Befehle'):'Keine Aktion im gewählten Zweig');
-    }catch(e){if(!job.signal.aborted){job.abort();log(rule,e.message,true)}}
+      if(!job.signal.aborted){
+        const summary=count?'Ausgeführt · '+count+(count===1?' Befehl':' Befehle'):skipped?'Kein Befehl ausgeführt':'Keine Aktion im gewählten Zweig';
+        log(rule,summary+(skipped?' · '+skipped+(skipped===1?' Schritt':' Schritte')+' übersprungen':''));
+      }
+    }catch(e){
+      if(!job.signal.aborted){
+        const waiting=[...job.tasks].filter(t=>t.until!=null).map(t=>t.label);
+        job.abort();
+        log(rule,e.message+(waiting.length?' Abgebrochene Timer · '+waiting.join(', '):''),true);
+      }
+    }
     finally{if(jobs.get(rule.id)===job)jobs.delete(rule.id)}
   }
   // A text channel may be offline when configured. Bind its first actual
@@ -440,15 +487,33 @@ export function automations({runtime,monitor,file,now=Date.now}){
     }
   }
   function tick(){
-    const stamp=clock.format(now()),[date,time]=stamp.split(' ');
+    const instant=now(),minute=Math.floor(instant/60000)*60000;
+    const stamp=clock.format(instant),[date,time]=stamp.split(' ');
     const day=new Date(date+'T12:00:00Z').getUTCDay();
+    try{calendar.refresh()}catch{monitor.record('error','Kalenderdaten nicht lesbar.')}
     for(const r of state.rules){
-      if(!r.enabled||minutes.get(r.id)===stamp||!r.triggers.some(t=>t.time===time&&t.days.includes(day)))continue;
+      if(!r.enabled||minutes.get(r.id)===stamp)continue;
+      let reason=r.triggers.some(t=>t.time===time&&t.days.includes(day))?'Zeitplan':null;
+      for(const s of r.triggers){
+        if(!s.calendar||fired[r.id]===minute)continue;
+        try{
+          const next=calendar.next(s,minute);
+          if(!next||next.ms>instant)continue;
+          // Commit before dispatch, including on the first tick after a restart.
+          fired[r.id]=minute;
+          atomic(firedFile,JSON.stringify(fired));
+          reason='Kalender · '+calendar.get(s).name;
+          break;
+        }catch(e){if(e.code)log(r,'Kalenderstart konnte nicht gespeichert werden.',true)}
+      }
+      if(!reason)continue;
       minutes.set(r.id,stamp);
-      run(r,'Zeitplan');
+      run(r,reason);
     }
   }
   function request(input={}){
+    if(['list','save','toggle','check','calendarPreview'].includes(input.op))calendar.refresh();
+    if(input.op==='calendarPreview')return {next:calendar.preview(input.step,now())};
     const {op,id,revision}=input;
     if(op==='stop'){
       const job=jobs.get(id);
@@ -464,11 +529,11 @@ export function automations({runtime,monitor,file,now=Date.now}){
         remaining:t.until==null?null:Math.max(0,t.until-now())})):[];
       return {id,waiting,result:results.get(id),run:job?{runId:job.runId,...tasks[0],tasks}:null};
     })};
-    if(op==='list')return {...state,rules:state.rules.map(r=>({...r,problem:problem(r),running:jobs.has(r.id),result:results.get(r.id)})),
+    if(op==='list')return {...state,calendars:calendar.list(),rules:state.rules.map(r=>({...r,problem:problem(r),running:jobs.has(r.id),result:results.get(r.id)})),
       channels:[...map.values()].map(c=>({...c.info,current:c.value(),measurement:measurement(c.value()),online:c.online()}))};
     valid(revision===state.revision,'Automationen wurden geändert. Bitte neu laden.');
     if(op==='check'){
-      const rule=normalize(input.rule,map,state.rules,id??input.rule?.id);
+      const rule=validate(input.rule,map,state.rules,id??input.rule?.id);
       const steps=[...walk(rule)];
       return {message:'Test ohne Ausführung · Momentaufnahme · '+steps.map(s=>{
         if(s.decision)return s.decision;
@@ -478,8 +543,8 @@ export function automations({runtime,monitor,file,now=Date.now}){
         const resolved=actionValue(s,c);
         const origin=s.mode==='copy'?map.get(s.sourceKey).info:null;
         const mode=origin?' · Wert von '+origin.device+' · '+origin.name:s.mode==='toggle'?' · Umschalten':'';
-        const value=c.info.identify?'Lampe blinken lassen':c.info.type===1?(resolved?'Ein':'Aus'):c.info.type===304?'Impuls':resolved;
-        return (s.delaySeconds?'Nach '+s.delaySeconds+' s · ':'')+c.info.device+' · '+c.info.name+mode+' → '+value+(c.online()?'':' (offline)');
+        const value=c.info.identify?'Lampe blinken lassen':c.info.type===1||c.info.effect?(resolved?'Ein':'Aus'):c.info.type===304?'Impuls':resolved;
+        return (s.delaySeconds?'Nach '+s.delaySeconds+' s · ':'')+c.info.device+' · '+c.info.name+mode+' → '+value+(c.online()?'':s.skipOffline?' (offline · wird übersprungen)':' (offline · stoppt den Ablauf)');
       }).join(' · ')+(steps.some(s=>s.key||s.automation)?'':' → keine Aktion')};
     }
     const rules=state.rules.slice(),i=rules.findIndex(r=>r.id===id);
@@ -504,11 +569,11 @@ export function automations({runtime,monitor,file,now=Date.now}){
       }
     }
     else if(op==='toggle'){
-      if(!rules[i].enabled)normalize(rules[i],map,rules,id);
+      if(!rules[i].enabled)validate(rules[i],map,rules,id);
       rules[i]={...rules[i],enabled:!rules[i].enabled};
     }else{
       valid(op==='save');
-      const rule={...normalize(input.rule,map,state.rules,id,true),id:id??randomUUID()};
+      const rule={...validate(input.rule,map,state.rules,id,true),id:id??randomUUID()};
       if(i<0)rules.push(rule);else rules[i]=rule;
     }
     // Device keys are JSON arrays, automation IDs are UUIDs.

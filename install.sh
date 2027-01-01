@@ -6,6 +6,7 @@ if [[ $(uname -s) != Linux ]]; then echo "Für Linux mit Docker Engine und Compo
 if [[ $(id -u) == 0 ]]; then echo "Bitte als normaler Benutzer mit Docker-Zugriff starten."; exit 1; fi
 . ./dependencies.sh
 . ./network.sh
+. ./enocean-usb.sh
 . ./zwave-host.sh
 . ./zwave-install.sh
 case "${1:-}" in
@@ -54,12 +55,13 @@ else
 fi
 address=$(setting VHIH_IP "$candidate")
 file=$(setting COMPOSE_FILE "$candidate")
+file=${file%:compose.enocean.yaml}
 file=${file:-compose.yaml}
 
 export PANEL_PORT="$port"
 if [[ $file == compose.yaml ]]; then
   # Only the current host-mode service can legitimately hold our ports.
-  if [[ -n $(setting COMPOSE_FILE .env) || -z $("${DOCKER[@]}" compose ps -q bridge) ]]; then
+  if [[ $(setting COMPOSE_FILE .env) == compose.*dhcp* || $(setting COMPOSE_FILE .env) == compose.macvlan* || -z $("${DOCKER[@]}" compose ps -q bridge) ]]; then
     if ! command -v ss >/dev/null; then
       confirm_change "Für die Portprüfung wird iproute2 installiert."
       as_root apt-get update
@@ -96,12 +98,13 @@ if [[ $file == compose.dhcp.yaml ]]; then
   fi
 fi
 next=("${DOCKER[@]}" compose --env-file "$candidate" -f "$file")
+enocean_usb
 "${next[@]}" config -q
 check_images "$file" "$(setting VHIH_PARENT "$candidate")"
 "${next[@]}" build
 if ! cmp -s .env "$candidate"; then
   # Release the previous parent network before changing IPAM or switching modes.
-  if [[ $(setting COMPOSE_FILE .env) == compose.dhcp.yaml && $file == compose.dhcp.legacy.yaml ]]; then
+  if [[ $(setting COMPOSE_FILE .env) == compose.dhcp.yaml* && $file == compose.dhcp.legacy.yaml ]]; then
     # Same services and network names. Old Compose cannot parse the previous file.
     "${next[@]}" down
   else
@@ -109,7 +112,27 @@ if ! cmp -s .env "$candidate"; then
   fi
   mv "$candidate" .env
 fi
+# Only the host knows the real SSH destination, especially in DHCP mode.
+# Discard restored metadata before starting a possibly relocated installation.
+rm -f data/echo-tunnel.info
 "${DOCKER[@]}" compose up -d --wait --wait-timeout 120
+echo_tunnel_info() {
+  local container mount host ssh_port meta
+  container=$("${DOCKER[@]}" compose ps -q bridge) || return 1
+  mount=$("${DOCKER[@]}" inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$container") || return 1
+  [[ $mount -ef data ]] || return 1
+  mount=$(cd -P -- "$mount" && pwd -P) || return 1
+  read -r _ _ host ssh_port <<< "${SSH_CONNECTION:-}"
+  if [[ -z $host || $host == *:* || $host == 127.* ]]; then
+    host=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1);exit}}' || true)
+    host=${host:-$(hostname -I 2>/dev/null | awk '{print $1}' || true)}
+  fi
+  meta=$(mktemp data/.echo-tunnel.XXXXXX) || return 1
+  printf '%s\n' "$(id -un)" "$host" "${ssh_port:-22}" "$mount/echo/login.sock" > "$meta" &&
+    mv -f "$meta" data/echo-tunnel.info
+}
+echo_tunnel_info || echo "Hinweis: SSH-Pfad für Amazon Echo nicht ermittelbar. Docker-Datenordner prüfen."
+
 if [[ $file == compose.dhcp.yaml || $file == compose.dhcp.legacy.yaml ]]; then
   address=$("${DOCKER[@]}" compose exec -T dhcp ip -4 addr show dev eth0 | awk '/inet / {split($2,a,"/");print a[1];exit}')
   [[ -n $address ]] || fail "Keine DHCP-Adresse erhalten. Bitte docker compose logs dhcp prüfen."

@@ -1,4 +1,4 @@
-# vHiH Manager · Alpha 7.70
+# vHiH Manager · Alpha 7.102
 
 Lokale Modulverwaltung für homee. Auf Port **8100** kannst du HiH und MQTT Discovery gleichzeitig nutzen. Unter **Anbindung → HiH + MQTT** wählst du den Weg pro Gerät. Die bisherigen Betriebsarten bleiben verfügbar. Die Standalone-Hue-Bridge bleibt ein separates Projekt.
 
@@ -77,11 +77,11 @@ Ein Gerät wird nur über den gewählten Weg angeboten. Auch Befehle und Statusm
 
 Dieser Weg ist für Installationen aus dem TAR-Archiv gedacht.
 
-Kopiere `vhih-manager-alpha7.70.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
+Kopiere `vhih-manager-alpha7.102.tar.gz` direkt in den vorhandenen Projektordner `vhih-manager` neben `install.sh`. Öffne diesen Ordner im Terminal und führe dort die folgenden Befehle aus. Der erste Befehl sichert `data/` und `.env` im selben Ordner. Bewahre die Sicherung privat auf. Bestehende Gerätezuordnungen und der gewählte Modus bleiben beim Update erhalten. Der Parallelbetrieb wird erst nach Auswahl im Panel aktiv.
 
 ```bash
 (umask 077 && tar --exclude='data/live-log.sqlite*' -czf "vhih-sicherung-$(date +%Y%m%d-%H%M%S).tar.gz" data .env) &&
-tar -xzf vhih-manager-alpha7.70.tar.gz --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.102.tar.gz --strip-components=1 &&
 bash install.sh
 ```
 
@@ -93,7 +93,7 @@ Für eine neue Installation unter Raspberry Pi OS 64 Bit. Öffne im Terminal den
 
 ```bash
 mkdir vhih-manager &&
-tar -xzf vhih-manager-alpha7.70.tar.gz -C vhih-manager --strip-components=1 &&
+tar -xzf vhih-manager-alpha7.102.tar.gz -C vhih-manager --strip-components=1 &&
 cd vhih-manager &&
 bash install.sh &&
 cat data/access.json
@@ -109,11 +109,42 @@ Der Installer fragt vor der Installation fehlender Docker-Pakete. Bei einem abge
 
 ![MQTT-Auswahl mit Beispieldaten](docs/mqtt.png)
 
+## iCal-Kalender und Automationen
+
+**Im Praxistest bestätigt** wurden das Abonnement eines öffentlich freigegebenen Apple-iCloud-Kalenders per `webcal://` und der Start einer Automation zum eingestellten Zeitpunkt. Andere Anbieter wurden bisher nicht im Praxiseinsatz getestet. Wer den Freigabelink kennt, kann die Termine lesen.
+
+1. **Module → iCal · Kalender → Kalender verwalten → ＋ Kalender** öffnen. Einen direkten HTTPS- oder webcal-Link abonnieren oder eine ICS-Datei bis 2 MB importieren. Links müssen ohne interaktive Anmeldung und ohne Weiterleitung abrufbar sein. Dateien sind lokale Kopien und lassen sich über „Bearbeiten“ ersetzen.
+2. **＋ Ereignisfilter** wählen. Zum Beispiel im Dienstplan den Titel nach „Frühschicht“ durchsuchen. Groß- und Kleinschreibung spielen keine Rolle. Auch Ort, Beschreibung, Kategorie oder alle Termine sind möglich. Die Vorschau zeigt bis zu 100 Treffer der nächsten 30 Tage. Der Filter behält beim Bearbeiten seine ID.
+3. **Automationen → ＋ Automation → Wenn → ＋ Kalender** öffnen und den Filter wählen. „Vor Terminbeginn“ mit 90 Minuten ergibt bei 06:00 Uhr einen Start um 04:30 Uhr. Die Vorschau zeigt die nächste passende Auslösezeit. Bei ganztägigen Terminen empfiehlt sich eine feste Uhrzeit am Vortag, Termintag oder Folgetag. Das Ende eines ganztägigen Termins liegt um Mitternacht am ersten nicht mehr enthaltenen Tag.
+4. Unter **Dann** ein Gerät steuern oder über **＋ Automation → Abspielen** einen vorhandenen aktiven Ablauf auswählen. Den neuen Ablauf aktivieren und speichern. Kalenderfilter sind auch als Bedingungen in verschachtelten Wenn/Sonst-Zweigen verfügbar, einschließlich negativer Prüfung.
+5. Die Filterkarte verlinkt auf die zugehörigen Automationen. Beim Löschen eines Filters bleiben betroffene Regeln bis zum Ersetzen oder Entfernen der Referenz blockiert.
+
+Zeiten ohne Zeitzone und feste Uhrzeiten verwenden Europa/Berlin. Relative Abstände bis 31 Tage zählen in Minuten. Der laufende Automationsdienst prüft alle zehn Sekunden und startet pro Regel höchstens einmal je Auslöseminute. Verpasste Minuten werden nicht nachgeholt. Bei abgebrochenem Abruf gilt der letzte gespeicherte Stand, bis die Quelle wieder erreichbar ist. Änderungen beim Anbieter werden erst beim nächsten erfolgreichen Abruf wirksam. Die Anzeige nennt den letzten erfolgreichen Abruf. Für sensible Abläufe die Aktualität prüfen.
+
+Der Manager unterstützt bis zu zwölf Quellen mit je 5.000 Terminen im ausgewerteten Zeitraum (33 Tage zurück bis 400 Tage voraus) und 100 Filter. Private Kalenderlinks, importierte Dateien und Termindaten liegen lokal in `data/calendar.json`. Sicherungen vertraulich behandeln. `data/automations.json.calendar` speichert die zuletzt verarbeitete Kalenderminute je Regel für Neustarts.
+
+## Amazon Echo und Radio (Beta)
+
+Die inoffizielle Anbindung nutzt Amazon.de über alexa-remote2 und braucht Internet. Für die einmalige Anmeldung brauchst du einen Computer mit OpenSSH und SSH-Zugriff auf den Linux-Server. Die Anmeldung läuft höchstens fünf Minuten. Der SSH-Tunnel verbindet deinen Computer mit dem Server und kann nach der Anmeldung geschlossen werden.
+
+1. Im Manager unter **Module → Amazon Echo → Bei Amazon anmelden** starten.
+2. **SSH-Befehl kopieren** wählen. Im Terminal (Mac/Linux) oder in PowerShell (Windows) auf demselben Computer einfügen und Enter drücken. Bei Bedarf das SSH-Passwort eingeben. Ein offenes Terminal ohne weitere Ausgabe ist normal.
+3. Im Manager **Amazon-Anmeldung öffnen** anklicken. Die Anmeldung im neuen Browserfenster abschließen. Sobald die Geräte erscheinen, den Tunnel im Terminal mit Strg+C schließen.
+
+Der Installer prüft den tatsächlichen Docker-Datenordner und hinterlegt den SSH-Pfad lokal. Nach einem Umzug im neuen Ordner erneut `bash install.sh` ausführen. Bei eigener Manager-IP gehört unter **SSH-Daten und Befehl anzeigen** die Adresse des Linux-Servers hinein. Benutzer, Adresse und Port lassen sich vor dem Kopieren korrigieren. Verwende das Konto mit Zugriff auf den privaten Datenordner. Bei einem belegten Port 3456 zuerst den alten Tunnel schließen. Der SSH-Server muss die Weiterleitung an Unix-Sockets erlauben.
+
+Die Sitzungsdaten unter `data/echo` und Sicherungen privat halten. „Abmelden“ entfernt die lokale Sitzung für alle Echos.
+
+Echo auswählen und mit **＋ Radiosender** bis zu 25 Sender speichern. Ohne TuneIn-ID bittet der Manager Alexa, den Sendernamen auf TuneIn zu spielen. Für eindeutige Treffer kann eine TuneIn-ID wie `s12345` angegeben werden. Pro Sender entsteht ein Impulstaster am selben Gerät. In Automationen den Taster als Aktion auslösen. **Stopp** beendet die Wiedergabe. **Fortsetzen** versucht die letzte Wiedergabe fortzusetzen. Der Manager prüft Wiedergabe und Lautstärke nach zwei Sekunden getrennt und gleicht widersprüchliche Rückmeldungen bis zu 15 Sekunden lang erneut ab. Beim Stoppen oder Pausieren merkt sich der Manager eine abweichende Ruhelautstärke und zeigt weiter die letzte Wiedergabelautstärke an. Sobald wieder Musik spielt, prüft er den Wert erneut. Eine neue Lautstärkeeinstellung wird direkt übernommen. Der Manager sendet beim Stoppen keinen Lautstärkebefehl. Sonst fragt er alle 30 Sekunden nach. Eine Auftragsbestätigung garantiert keine hörbare Wiedergabe. Die Darstellung der Taster in homee hängt von App und Geräteprofil ab.
+
+Unter **Sprachausgabe & Audio** lassen sich Echos für Texte und Ankündigungen auswählen, auch mit lokalem Text-Webhook. Die Texte werden zur Ausgabe an Amazon gesendet. Stimmen aus der lokalen Audiothek sowie MP3 und WAV bleiben Sonos vorbehalten.
+
 ## Geräte und Module
 
 Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbeiten** öffnest du die Einstellungen eines Geräts. **← Alle Module** führt zurück zur Übersicht. Über **＋** auf der Kachel legst du direkt ein Gerät an. Bei Hue übernimmt die Bridge die Geräte automatisch. Im aufgeklappten Geräteeintrag kannst du einen eigenen Anzeigenamen vergeben. Der Name in der Hue-App bleibt erhalten.
 
 - **Philips Hue** · Auf `/hue` die lokale IP der physischen Hue Bridge speichern, die Link-Taste drücken und koppeln. Danach den Dienst starten oder neu starten. Die übernommenen Lampen, Räume, optionalen Zonen, unterstützten Taster und Sensoren erscheinen automatisch. Helligkeit, Farbe und Weißtemperatur stehen je nach Ausstattung zur Verfügung. Panel, Ereignisabruf mit Ruheprüfung, Live-Log und Diagnose stammen aus dem Hue-Projekt.
+- **EnOcean** · [USB-Stick zuordnen und Sensoren anlernen](#enocean).
 - **Z-Wave JS UI** · [Server einrichten oder vorhandenen Server verwenden](#z-wave-js-ui).
 - **Sonos** · [Räume suchen und steuern](#sonos).
 - **Roborock** · [Saugroboter anmelden und steuern](#roborock).
@@ -128,6 +159,71 @@ Klicke auf eine Modulkachel, um die zugehörigen Geräte zu sehen. Mit **Bearbei
 Manuell angelegte Geräte behalten beim Pausieren ihre IDs ab 10000. Der Manager bricht bei ID-Konflikten ab. Der laufende Manager übernimmt Änderungen an Geräten, Tastern und Zuordnungen direkt. vHiH und MQTT Discovery bleiben verbunden. Ein geänderter Geräteanschluss kann eine neue Verbindung zum betroffenen Gateway erfordern. Bei Z-Wave kann das alle Geräte am selben Controller betreffen.
 
 Beim Wechsel der Betriebsart oder des MQTT-Brokers startet der Dienst neu. Das gilt auch, wenn der laufende Dienst eine Änderung nicht übernehmen kann oder noch geänderte Hue-Grundeinstellungen ausstehen. Wenn homee alte Geräte oder Attribute anzeigt, aktualisiere die Geräteliste in homee.
+
+### EnOcean
+
+Stecke einen ESP3-USB-Stick vor der Installation an. Bei genau einem eindeutigen Namen mit EnOcean, USB300 oder USB310 unter `/dev/serial/by-id/` ordnet der Installer diesen Port dem Manager zu. Der Manager prüft die ESP3-Version und zeigt Modell, Chip-ID und Firmware im Anlerndialog. Die Erkennung sendet keinen Funkbefehl.
+
+Bei mehreren Sticks oder einer allgemeinen FTDI-Kennung prüfe mit `ls -l /dev/serial/by-id/`, welcher Eintrag beim Einstecken hinzukommt. Verwende nur einen freien EnOcean-Port. Ersetze den Platzhalter durch den vollständigen Dateinamen.
+
+```bash
+ENOCEAN_DEVICE=/dev/serial/by-id/DEIN_STICK bash install.sh
+```
+
+Der Installer speichert die Auswahl in `.env`. Mit `ENOCEAN_DEVICE=off bash install.sh` löst du die Zuordnung, mit `ENOCEAN_DEVICE=auto bash install.sh` startest du die Erkennung erneut. Bei einem USB-Wechsel kann Docker eine Neuerstellung des Containers benötigen. Führe dann nach dem Anstecken `bash install.sh` und bei Bedarf `docker compose up -d --force-recreate bridge` aus.
+
+1. Öffne **Module → EnOcean → ＋**. Warte auf **ESP3 verbunden**.
+2. Starte **Anlernen** und betätige innerhalb von 60 Sekunden den Sensor. Wähle den Eintrag mit der passenden Sender-ID. Die Erkennung schlägt anhand des Telegramms ein Profil vor. Vergleiche es mit der Geräteangabe. Alternativ trägst du die ID von Hand ein. Ist ein Sender bereits angelegt, öffnet ein Klick auf den Treffer das vorhandene Gerät zum Bearbeiten. Die Geräte-ID bleibt erhalten.
+3. Vergib einen Namen, wähle den Übertragungsweg und speichere. Teste danach die Zustände im Gerätebereich. Ein Lerntelegramm allein enthält keinen gültigen Kontaktzustand.
+
+| Gerät | Funkprofil | homee | Werte |
+|---|---|---|---|
+| Fenstergriff | F6-10-00 | Profil 2001, Typ 10 | 0 geschlossen, 1 offen, 2 gekippt |
+| Tür- oder Fensterkontakt | D5-00-01 | Profil 2000, Typ 14 | 0 geschlossen, 1 offen |
+| NodOn PIR-2-1-00 · Bewegung und Ruhe im Praxistest bestätigt | A5-07-03 | Profil 4029, Typen 25, 11, 195 und 33 | Bewegung, Lux, Versorgungsspannung, Empfangsqualität |
+| Temperatur und Luftfeuchte (z. B. EASYFIT ETHSA) | A5-04-03 | Profil 3001, Typen 5 und 7 | −20 bis 60 °C, 0 bis 100 % |
+| Eltako FSB61NP-230V (Beta) · vHiH im Praxistest bestätigt | F6 und A5 | Profil 2004, Typen 135, 33 und optional 15 | Fahrzustand, Empfangsqualität, optional Auf/Ab/Stopp |
+| FT55 mit Einzelwippe | F6-02-01 | Profil 24, Typ 40, Instanzen 0–1 | I (AI oder BI) und O (AO oder BO) |
+| FT55 mit Doppelwippe | F6-02-01 | Profil 24, Typ 40, Instanzen 0–3 | AI, AO, BI, BO jeweils 1 gedrückt und 2 losgelassen |
+
+Beim **NodOn PIR-2-1-00** den Bewegungsmelder auswählen und die Pairing-Taste kurz drücken. Alternativ die achtstellige ID eingeben. Im Praxistest meldete der Sensor selbst „Bewegung“ und „Keine Bewegung“. Für diesen Betrieb empfehlen wir **0 Sekunden Rücksetzzeit**. Damit wartet der Manager auf die Ruhemeldung des Sensors. Ein kurzer lokaler Timer kann den Status vorzeitig zurücksetzen. Bei einer Rücksetzzeit über 0 (Vorgabe 120 Sekunden) startet jede Bewegungsmeldung den Timer neu. Eine Ruhemeldung beendet ihn sofort. Die Spannung wird in Volt angezeigt. Bei Messbereichsüberschreitung oder Spannungsfehler bleibt der letzte gültige Messwert erhalten und ein Hinweis erscheint im Live-Log.
+
+Für **Temperatur und Luftfeuchte** das Profil A5-04-03 im Standardmodus wählen. Beim Anlernen die Lerntaste kurz drücken. Normale A5-Datenpakete enthalten keine Profilkennung. Unbekannte A5-Sender erst nach Prüfung des Profils übernehmen. Ein D5-Kontakt liefert keine Klimawerte.
+
+Empfängst du D5 und A5-04-03 von **derselben Sender-ID**, öffne den Kontakt unter **Bearbeiten → Messwerte derselben Sender-ID** und wähle **Kontakt + Temperatur und Luftfeuchte**. Kontakt und Verbindungsqualität behalten ihre IDs. Die Klimawerte erscheinen nach dem ersten passenden Datenpaket. Bei eigener HiH-Zuordnung die neuen Attribute zusätzlich auswählen. Ein Kontakttelegramm allein enthält keine Messwerte.
+
+Für den **EASYFIT EMCSA (S3001-C320)** wähle **Kontakt · D5-00-01 → Kontaktmodell → EASYFIT EMCSA**. Verwende den Standardmodus. Entferne den Magneten und lege ihn wieder an. Das Funktelegramm unterscheidet keine Kontaktmodelle. Bei der manuellen Eingabe akzeptiert der Manager die achtstellige Funk-ID oder die zwölfstellige Etikett-ID mit vier führenden Nullen. Verwende die ID vom Etikett, nicht die Seriennummer.
+
+**Eltako FSB61NP-230V (Beta)** unter Module → EnOcean → ＋ wählen. Die Aktor-ID kann zunächst leer bleiben. Bei einem bereits eingelernten virtuellen Taster den bisherigen Sendekanal beibehalten. Unter **Bereits angelegte Aktoren** lässt sich der vorhandene Eintrag öffnen. **Aktorantworten der letzten 2 Minuten** zeigt auch verspätete Start- und Stoppmeldungen zur manuellen Übernahme. Die Auswahl sendet keinen Funkimpuls. Ein mehrdeutiges Endlagentelegramm allein reicht nicht zur Erkennung. Alternativ die ID eingeben oder bei der passiven Suche den vorhandenen Taster betätigen. Bestätigungstelegramme am Aktor müssen aktiviert sein. Die meldende ID muss zum Aktor gehören. Der Manager zeigt Start, Zwischenstopp und gemeldete Endlagen an. Eine Endmeldung beruht auf dem Zeitablauf des Aktors. Die tatsächliche Position wird nicht gemessen. Die Fahrzeit beim Zwischenstopp steht im Live-Log.
+
+Standard ist **Nur Empfang**. Optional einen unbenutzten Sendekanal des ESP3-Sticks auswählen. Der Manager liest dessen Basis-ID und sendet über Basis-ID plus Kanal einen unverschlüsselten F6-Richtungstaster. Keine anderweitig angelernten Kanäle verwenden. Auch nach Löschen des Geräts kann der Kanal im Aktor gespeichert bleiben. Die Suche und normales Speichern senden keinen Impuls.
+
+Für das Einlernen als Richtungstaster die [Anleitung des Herstellers](https://www.eltako.com/fileadmin/downloads/de/_bedienung/FSB61NP_30200430-8_dtsch.pdf) beachten. Arbeiten am 230-V-Gerät einer Elektrofachkraft überlassen. Ohne vorhandenen Wandtaster im Lernmodus für Richtungstaster **Auf · Aktor-ID suchen** drücken. Das sendet einen echten Tastimpuls vor dem Speichern. Fahrweg freihalten und eine lokale Stoppmöglichkeit bereithalten. Falls beim Lernen keine Fahrmeldung kommt, den Lernerfolg an der LED prüfen und im Normalbetrieb erneut **Auf** oder **Ab** drücken. Ein eindeutiges passendes Start- oder Stopptelegramm liefert die Aktor-ID. Nur nach einem passenden Fahrtstart versucht der Manager die Fahrt mit derselben Taste wieder anzuhalten. Der Stopp ist nicht garantiert. Bei unklarer Rückmeldung vor Ort prüfen. Der Manager speichert erst nach Prüfung der Zuordnung durch den Benutzer. Keine Prozentsteuerung und keine MQTT-Fahrbefehle.
+
+**Probelauf** unter EnOcean → Bearbeiten → Messung starten. Erste Endlage anfahren, danach ohne Zwischenstopp ganz in die Gegenrichtung und zurück fahren. Jede Fahrt separat per Wandtaster oder über die Schaltflächen starten. Der Manager misst zwischen Start- und Endtelegramm. Beide Zeiten prüfen und das Gerät speichern. Abbrechen beendet nur die Messung. Nach dem Speichern zeigt Typ 15 die geschätzte Position (nur lesbar). 0 % bedeutet offen, 100 % geschlossen. Bei einem Stopp wird die gemeldete Fahrdauer verwendet. Nach einem Neustart zuerst eine Endlage anfahren. Funkverluste und abweichende Laufzeiten können die Schätzung verfälschen. Jede bestätigte Endlage korrigiert sie.
+
+**EnOcean · Funkdiagnose** unter EnOcean → Bearbeiten oder Gerät hinzufügen zeigt gültige ERP1-Telegramme vor der Geräteauswertung. Gerät wählen oder achtstellige Sender-ID eingeben. Ein leeres Feld zeigt alle Sender. Für den NodOn 35 Minuten wählen, die Aufzeichnung starten und den Tab im Vordergrund lassen. Empfangslücken werden markiert. Angezeigt werden Uhrzeit, Sender, ggf. Gerätename, RORG, Nutzdaten, Statusbyte, ggf. Empfangsstärke und eine Einordnung. Auch unbekannte Profile und Wiederholungen erscheinen. Die letzten 500 Zeilen lassen sich kopieren. Die Diagnose speichert keine Datei und sendet keine Funkbefehle. Bei Eltako und FT55 sind F6 50 und 70 ohne Senderzuordnung mehrdeutig.
+
+Die Geräteübersicht lädt beim Öffnen den Bestand und erhält danach Änderungen einzelner Geräte live. Die Aktualität hängt davon ab, wann die jeweilige Anbindung einen Wert meldet. Bei einer Unterbrechung wird der Bestand erneut abgeglichen.
+
+Die Geräteansicht zeigt FT55-Tasten live an. Nach dem Loslassen bleiben der Zeitpunkt des letzten Drucks, die Anzahl seit dem Modulstart und die Dauer zwischen Druck und Freigabe sichtbar. Die geschlossene Gerätezeile nennt die zuletzt betätigte Taste. Die Anzeige verändert keine Zeitwerte für Automationen oder HiH.
+
+Wähle beim FT55 unter **Wippenausführung** die Einzel- oder Doppelwippe. Vorhandene FT55 bleiben zunächst Doppelwippen. Unter **Bearbeiten** kannst du ohne erneutes Anlernen wechseln. Bei der Einzelwippe zählen gleichzeitige Signale derselben Richtung einmal. Die IDs für Taste 1, Taste 2 und Verbindungsqualität bleiben erhalten. Passe Regeln für Taste 3 und 4 an. Bei eigenen vHiH-Zuordnungen haben A-Kanäle Vorrang vor B-Kanälen. Beim Zurückwechseln prüfe die Auswahl der zusätzlichen Tasten im Expertenmodus.
+
+Ab Alpha 7.73 erhalten auch bestehende EnOcean-Geräte die **Verbindungsqualität** (homee-Typ 33, nur lesbar). Der Manager bewertet die Signalstärke des letzten gültigen Telegramms am Stick mit eigenen Schwellen. Unter −85 dBm gilt Stufe 0, ab −85 Stufe 1, ab −75 Stufe 2 und ab −65 Stufe 3. Im Manager steht der Messwert in dBm neben der Bewertung. Ohne Messung bleibt die Qualität unbekannt. Bei einer eigenen vHiH-Auswahl das neue Attribut im Expertenmodus aktivieren.
+
+Sensorwerte sind nur lesbar und können Automationen auslösen. Bei fehlendem Loslass-Telegramm setzt der Manager die Taste nach 30 Sekunden zurück. Nach einem Neustart des Containers bleiben Griff- und Kontaktwerte bis zum ersten Datenempfang unbekannt. Die Verfügbarkeit zeigt die Verbindung zum Stick an. Die passiven Sensoren lassen sich nicht abfragen. Verschlüsselte Telegramme und Aktoren sind nicht unterstützt.
+
+### Virtuelle Taster
+
+Unter **Automationen → Wenn → ＋ Virtueller Taster** kannst du ein Gerät anlegen oder einen bestehenden Taster auswählen. Ein Druck in homee oder im Manager startet die aktive Automation einmal. **Dann** und **Sonst** bieten dieselbe Auswahl als Aktion, auch mit Verzögerung.
+
+Beispiel für zwei getrennte Taster in einer Automation
+
+- **Wenn** du „Frühstück starten“ in homee drückst, startet der Manager die Automation.
+- **Dann** startet der Manager den Radiosender und drückt „Frühstück bereit“. In homee kannst du für diesen zweiten Taster ein Homeegramm mit dem Auslöser „Tastenzustand ist gedrückt“ einrichten.
+
+Wähle für den Import **homee in homee** als Übertragungsweg und übernimm das Gerät in homee. Das Standardprofil 43 enthält einen Impuls (Typ 304) und einen lesbaren Tastenzustand (Typ 40). Nach 0,5 Sekunden meldet der Manager „Losgelassen“. Vermeide Rückkopplungen durch externe Homeegramme. Über **Module → Virtueller Taster** lassen sich die Geräte auch unabhängig von einer Automation anlegen, bearbeiten und löschen. Beim Verwerfen oder Löschen einer Automation bleiben die Taster erhalten.
 
 ### Automationen
 
@@ -155,6 +251,10 @@ Beispiel · Die Garraumtemperatur fällt von 51 °C auf 49 °C und bleibt mindes
 
 Die Automation liest den aktuellen Wert nach Ablauf der Verzögerung direkt vor dem Befehl. Sie rechnet Einheiten nicht um. Bei fehlendem Wert, unerreichbarer Quelle oder unzulässigem Zielwert stoppt der Ablauf mit einer Fehlermeldung. „Test ohne Schalten“ zeigt eine Momentaufnahme. Die Geräteliste kennzeichnet verwendete Quellen als Wertquelle.
 
+**Hue-Lichteffekte** · Beim Geräteabruf übernimmt der Manager für jede einzelne Lampe die von Hue gemeldeten normalen Effekte. Unter **Geräte → Lampe → Lichteffekt** stehen je nach Modell beispielsweise Kerzenlicht (`candle`) und Kaminfeuer (`fire`) bereit. Die Auswahl schaltet die Lampe ein. **Kein Effekt** beendet den Effekt ohne Schaltbefehl. Die Rückmeldung der Bridge zeigt den aktiven Effekt an.
+
+Jeder Effekt hat in Automationen und HiH ein eigenes Ein/Aus-Attribut vom Typ 177. Instanz 0 bleibt der Identifikation vorbehalten. „Aus“ beendet den gerade aktiven Effekt der Lampe. Bei einer eigenen HiH-Auswahl im Expertenmodus kannst du die neuen Attribute ergänzen. Zeitgesteuerte Effekte wie Sonnenaufgang sind ausgenommen.
+
 **Hue-Aktionen** · Wähle im Dann- oder Sonst-Zweig eine einzelne Hue-Lampe und anschließend „Identifikationsmodus → Lampe blinken lassen“. Die Aktion erscheint, wenn die Bridge für diese Lampe `alert.action_values` mit `breathe` meldet. Der Manager bietet auch von der Bridge gemeldete Steuerfunktionen an, die im gespeicherten homee-Gerät fehlen. Solche zusätzlichen Kanäle stehen ausschließlich als Aktionen zur Verfügung.
 
 **Startzeitpunkt je Aktion**
@@ -168,6 +268,8 @@ Beispiel mit drei Aktionen im selben Zweig
 3. Flurlicht fünf Sekunden nach Abschluss von Schritt 1 ausschalten. Schritt 2 läuft unabhängig weiter.
 
 Vorhandene Abläufe behalten beim Update ihre Reihenfolge. Ändere den Startzeitpunkt für unabhängige Schritte auf **Gleichzeitig ab Zweigstart**. Stopp oder ein fehlgeschlagener Befehl bricht alle offenen Timer dieses Durchgangs ab. Bereits gesendete Befehle bleiben wirksam.
+
+Ist ein Gerät beim Ausführen offline, stoppt der Ablauf standardmäßig. Unter **Wenn das Ziel nicht erreichbar ist** kannst du pro Geräteaktion **Aktion überspringen** wählen. Dann entfallen auch Schritte, die auf ihren Abschluss warten. Unabhängige Timer laufen weiter. Fehlende Ziele und fehlgeschlagene oder unbestätigte Befehle stoppen den Ablauf weiterhin. **Test ohne Schalten** zeigt die aktuelle Erreichbarkeit an.
 
 **Automationen verknüpfen**
 
@@ -185,7 +287,9 @@ Jede Prüfung verwendet die zum Zeitpunkt dieses Schritts verfügbaren Werte, au
 
 Beispiel mit zwei Testlichtern · Wenn „Küche“ auf „Ein“ wechselt, schalte „Flur“ ein, warte zehn Sekunden und schalte „Flur“ aus. Alternativ kann ein Bosch-Fensterkontakt eine Hue-Lampe schalten.
 
-Regeln liegen in `data/automations.json`. Speichern, Pausieren und Löschen erfordern keinen Neustart. Pausieren, Bearbeiten, Löschen oder ein Dienstneustart beenden ausstehende Wartezeiten. Bereits gesendete Befehle bleiben wirksam. Bei einem fehlenden Gerät zeigt die Übersicht „Prüfen“. Rückkopplungen über dieselben Attribute werden beim Aktivieren abgewiesen. Pro Regel sind höchstens zehn Starts in 30 Sekunden erlaubt.
+Regeln liegen in `data/automations.json`. Speichern, Pausieren und Löschen erfordern keinen Neustart. Pausieren, Bearbeiten, Löschen oder ein Dienstneustart beenden ausstehende Wartezeiten. Bereits gesendete Befehle bleiben wirksam.
+
+Ist ein Gerät beim Ausführen offline, stoppt der Ablauf standardmäßig. Unter **Wenn das Ziel nicht erreichbar ist** kannst du pro Geräteaktion **Aktion überspringen** wählen. Dann entfallen auch Schritte, die auf ihren Abschluss warten. Unabhängige Timer laufen weiter. Fehlende Ziele und fehlgeschlagene oder unbestätigte Befehle stoppen den Ablauf weiterhin. **Test ohne Schalten** zeigt die aktuelle Erreichbarkeit an. Bei einem fehlenden Gerät zeigt die Übersicht „Prüfen“. Rückkopplungen über dieselben Attribute werden beim Aktivieren abgewiesen. Pro Regel sind höchstens zehn Starts in 30 Sekunden erlaubt.
 
 ### Live-Log und Diagnose
 
@@ -194,6 +298,8 @@ Der Manager speichert die letzten **24 Stunden** ab dem Update lokal in `data/li
 Das Live-Log zeigt Befehle und Rückmeldungen zwischen homee und Manager, Manager und Modul sowie Modul und Anbindung. Als Anbindung gilt die Geräte- oder Gateway-Schnittstelle. MQTT Discovery, Panel und Webhooks haben eigene Richtungsfilter. Ein verarbeiteter Auftrag bedeutet noch keine bestätigte Zustandsänderung am Gerät. Das Log erfasst Vorgänge auf Anwendungsebene. Es speichert keine vollständigen Netzwerkpakete, Login-Daten oder Ansagetexte. Gerätenamen, Messwerte, IP-Adressen und Client-Kennungen können enthalten sein.
 
 Die Suche und der Richtungsfilter gelten für den gesamten Zeitraum. **Ältere** blättert jeweils 200 Einträge weiter und pausiert die Live-Ansicht. **Zur Live-Ansicht** springt zurück zu den neuesten Meldungen. Die Aufzeichnung läuft auch beim Blättern weiter.
+
+**Log markieren** öffnet die aktuelle Seite mit den gesetzten Filtern als markierten Text. Mit **Kopieren** übernimmst du alle angezeigten Zeilen oder einen selbst markierten Ausschnitt. Neue Meldungen verändern die Auswahl nicht.
 
 Öffne **Live-Log → Diagnose**, um aktuelle Hinweise einzusehen, den homee-Port zu testen oder Hue-Zuordnungen zu sichern. Die Zahl am Reiter zählt aktuelle Hinweise. Auch bei pausiertem Protokoll aktualisiert sich die Diagnose.
 
@@ -286,7 +392,20 @@ Der Manager verbindet sich mit einer laufenden Z-Wave JS UI. Der USB-Stick bleib
 
 ![Z-Wave JS UI mit Beispieldaten](docs/zwave.png)
 
-Die erste Version unterstützt binäre Schalter, Dimmer, Tür- und Fensterkontakte, Bewegung, Temperatur, Luftfeuchte, Helligkeit, Batterie, Leistung und Energie, soweit die passenden Z-Wave-Werte vorliegen. Die Kanäle bleiben als Instanzen in einem Gerät. Für Thermostate, Türschlösser, Antriebe und herstellerspezifische Funktionen gibt es noch keine eigene Steuerung. Unterstützte Messwerte solcher Geräte können trotzdem erscheinen.
+**Heatit Z-Scene Controller mit sechs Tasten** · Der Manager übernimmt die Central Scenes 001 bis 006 im selben Gerät wie die Schalt- und Dimmkanäle. Für das Modell 0234/0003/010C werden die Szenen beim Update auch bei bestehenden Geräten ergänzt. Bisherige Attribut-IDs bleiben erhalten. Bei einer eigenen vHiH-Auswahl die gewünschten Szenen im Expertenmodus ergänzen. Das Standardprofil für den Heatit ist 24.
+
+**Optionaler Homeegramm-Test mit Profil 26** · Unter Geräte → vHiH-Expertenmodus lassen sich Tasten 1–4 und LEDs 1–4 als ein Gerät veröffentlichen. Die Taster verwenden Typ 40. Für LEDs stehen Typ 9 und alternativ Typ 1 zur Wahl. Die homee-App muss die LED als Aktion anbieten. Teste zunächst eine extern steuerbare LED, etwa Taste 2 gedrückt → LED 2 einschalten. Ein zweites Homeegramm kann sie wieder ausschalten. Beim Speichern ersetzt diese Auswahl die bisherige HiH-Zuordnung. Andere Attribute entfallen in homee und bestehende Homeegramme können betroffen sein. Die lokalen Kanäle bleiben bestehen.
+
+LED 1 bis 6 haben eigene Schaltausgänge (Indicator CC). In Z-Wave JS UI nur die gewünschte LED über Parameter 4 bis 9 auf Modus 0 stellen. Die übrigen LED-Modi sperren direkte LED-Befehle im Manager. Beispiel für zwei Automationen
+
+1. Szene 001 kurz gedrückt → Lampe umschalten.
+2. Ein/Aus der Lampe ändert sich → LED 1 · Statusanzeige → Wert von Gerät übernehmen → Ein/Aus der Lampe.
+
+Damit folgt die LED auch Schaltvorgängen über andere Apps. Die erste Synchronisation erfolgt bei der nächsten Statusänderung. Die Zuordnung des eingebauten Relais (Parameter 10) separat prüfen.
+
+Unter **Geräte → Heatit → Szenen** siehst du den letzten Tastendruck je Szene seit der Verbindung. **Kurz**, **Doppelt** und **Halten** öffnen einen pausierten Automationsentwurf mit vorausgewähltem Auslöser. Aktion ergänzen, aktivieren und speichern. Die Tasten sind reine Eingänge. Über HiH werden die Instanzen 0–5 je Ereignistyp angeboten. Ein kurzer Druck (Typ 40) wechselt von 1 auf 2, ein Doppelklick (Typ 171) von 1 auf 0, jeweils nach 300 ms. Gehalten (Typ 310) bleibt bis zum Loslassen auf 1. Bei ausbleibender Freigabe endet der Zustand nach 65 Sekunden ohne Wiederholung. Für einmaliges Auslösen **ist gleich 1** wählen. Die MQTT-Ausgabe der Schaltkanäle bleibt unverändert.
+
+Der Manager unterstützt binäre Schalter, Dimmer, Tür- und Fensterkontakte, Bewegung, Temperatur, Luftfeuchte, Helligkeit, Batterie, Leistung und Energie, soweit die passenden Z-Wave-Werte vorliegen. Die Kanäle bleiben als Instanzen in einem Gerät. Für Thermostate, Türschlösser, Antriebe und herstellerspezifische Funktionen gibt es noch keine eigene Steuerung. Unterstützte Messwerte solcher Geräte können trotzdem erscheinen.
 
 Bei Verbindungsverlust versucht der Manager nach fünf Sekunden erneut, das Gateway zu erreichen. Er prüft Home-ID, Node-ID, verfügbare Modellkennungen und die gespeicherten Funktionen. Nach dem Ersetzen eines Geräts im Funknetz die Zuordnung prüfen, da ein baugleiches Ersatzgerät dieselben Modellkennungen haben kann. Eine neue IP lässt sich unter **Bearbeiten** pro Gerät speichern. Die Integration wurde mit einem simulierten Server getestet.
 

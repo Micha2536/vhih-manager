@@ -1,10 +1,12 @@
 'use strict';
 // Dynamic fields are restricted to the currently selected module.
-function sourceEditor(module,source,changed,editing){
+function sourceEditor(module,source,changed,editing,editExisting){
   const root=$('sourceFields');
   root.replaceChildren();
-  root.hidden=!['audio','roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt','motionblinds','velux'].includes(module);
+  root.hidden=!['enocean','echo','audio','roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt','motionblinds','velux'].includes(module);
   if(root.hidden)return null;
+  if(module==='enocean')return enoceanEditor(root,source,editExisting,changed,editing);
+  if(module==='echo')return echoEditor(root,source);
   if(module==='audio')return audioEditor(root,source,editing?.id);
   if(module==='roborock')return robotEditor(root,source,changed);
   if(module==='homeconnect')return applianceEditor(root,source);
@@ -324,4 +326,462 @@ function veluxEditor(root,source){
       return !!payload.motors.length;
     }
   };
+}
+
+function enoceanEditor(root,source,editExisting,changed=()=>{},editing){
+  const grid=document.createElement('div');
+  grid.className='sourceGrid';
+  root.append(grid);
+  function add(tag,text,cls='full'){
+    const node=document.createElement(tag);
+    node.className=cls;
+    node.textContent=text;
+    grid.append(node);
+    return node;
+  }
+  const status=add('strong','USB-Stick wird geprüft …');
+  status.setAttribute('role','status');
+  const help=add('small','');
+  const diag=add('details','');
+  const title=document.createElement('summary');
+  title.textContent='EnOcean · Funkdiagnose';
+  const instructions=document.createElement('p');
+  instructions.textContent='Alle empfangenen ERP1-Funktelegramme vor der Geräteauswertung, auch Wiederholungen und unbekannte Profile. Für den NodOn 35 Minuten wählen und den Tab im Vordergrund lassen. Die Diagnose sendet keine Funkbefehle.';
+  const filter=document.createElement('input'),pick=document.createElement('select'),duration=document.createElement('select');
+  filter.placeholder='Leer für alle Sender';
+  filter.autocomplete='off';
+  filter.value=source?.sender||'';
+  pick.add(new Option('Alle Sender',''));
+  for(const d of config.modules.find(m=>m.id==='enocean').devices)
+    pick.add(new Option(d.name+' · '+d.source.sender,d.source.sender));
+  pick.value=filter.value;
+  pick.onchange=()=>{filter.value=pick.value};
+  filter.oninput=()=>{pick.value=filter.value.trim().toUpperCase()};
+  duration.add(new Option('3 Minuten',180));
+  duration.add(new Option('35 Minuten · z. B. NodOn',2100));
+  if(source?.kind==='motion')duration.value='2100';
+  diag.append(title,instructions);
+  for(const [text,input] of [['Gerät',pick],['Sender-ID',filter],['Messdauer',duration]]){
+    const label=document.createElement('label');
+    label.textContent=text;label.append(input);diag.append(label);
+  }
+  const start=document.createElement('button'),report=document.createElement('textarea'),notice=document.createElement('small');
+  start.type='button';
+  start.disabled=true;
+  start.textContent='Aufzeichnung starten';
+  report.readOnly=true;
+  report.hidden=true;
+  report.rows=9;
+  report.style.width='100%';
+  report.setAttribute('aria-label','Telegramme zum Kopieren');
+  report.onclick=()=>report.select();
+  diag.append(start,notice,report);
+  let recording,traceTimer;
+  function finishTrace(message){
+    clearTimeout(traceTimer);
+    recording?.abort();
+    recording=null;
+    filter.disabled=pick.disabled=duration.disabled=false;
+    start.textContent='Aufzeichnung starten';
+    notice.textContent=message;
+  }
+  start.onclick=async()=>{
+    if(recording)return finishTrace('Beendet. Zum Kopieren ins Textfeld klicken.');
+    const sender=filter.value.trim().replace(/[: -]/g,'').toUpperCase();
+    if(sender&&!/^[A-F0-9]{8}$/.test(sender)){notice.textContent='Bitte acht Hex-Zeichen eingeben.';filter.focus();return}
+    filter.disabled=pick.disabled=duration.disabled=true;
+    const controller=recording=new AbortController(),end=Date.now()+Number(duration.value)*1000;
+    let count=0;
+    const lines=[];
+    report.hidden=false;
+    report.value='';
+    start.textContent='Aufzeichnung stoppen';
+    notice.textContent='Starte Empfang …';
+    let after;
+    async function readTrace(){
+      try{
+        const query=new URLSearchParams({sender});
+        if(after!=null)query.set('after',after);
+        const r=await fetch('/api/enocean/trace?'+query,{headers:{'X-Hue-Panel':'1'},cache:'no-store',signal:controller.signal});
+        if(!r.ok)throw Error();
+        const data=await r.json();
+        if(recording!==controller)return;
+        if(data.gap)lines.push('— Empfangslücke —');
+        count+=data.frames.length;
+        after=data.cursor;
+        for(const f of data.frames){
+          const time=new Date(f.time).toLocaleTimeString('de-DE',{fractionalSecondDigits:3,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+          const name=known.find(d=>d.source.sender===f.sender)?.name;
+          lines.push([time,f.sender,name,f.org,f.bytes,'Status '+f.status,f.rssi==null?'':f.rssi+' dBm',f.hint].filter(Boolean).join(' · '));
+        }
+        if(lines.length>500)lines.splice(0,lines.length-500);
+        if(data.gap||data.frames.length){
+          report.value=lines.join('\n');
+          report.scrollTop=report.scrollHeight;
+        }
+        const seconds=Math.ceil((end-Date.now())/1000);
+        if(seconds<=0)return finishTrace('Beendet. Zum Kopieren ins Textfeld klicken.');
+        notice.textContent='Empfang aktiv · '+seconds+' s · '+count+' Telegramme · letzte 500 Zeilen';
+        traceTimer=setTimeout(readTrace,500);
+      }catch{if(recording===controller)finishTrace('Empfang unterbrochen. Bitte neu starten.')}
+    }
+    await readTrace();
+  };
+  const learn=add('button','Anlernen starten · 60 s');
+  learn.type='button';
+  learn.disabled=true;
+  const note=add('small','Du kannst die Sender-ID auch von Hand eintragen.');
+  const results=add('div','');
+  const profile=document.createElement('select'),id=document.createElement('input');
+  const kinds={fsb:'Eltako FSB61NP-230V · Rollladen (Beta)',motion:'NodOn PIR-2-1-00 · Bewegungsmelder · A5-07-03',climate:'Temperatur und Luftfeuchte · A5-04-03',contact:'Kontakt · D5-00-01',handle:'Fenstergriff · F6-10-00',ft55:'FT55 · F6-02-01'};
+  for(const [key,name] of Object.entries(kinds))profile.add(new Option(name,key));
+  profile.value=source?.kind||'contact';
+  profile.disabled=!!source;
+  id.placeholder='z. B. 01AB23CD';
+  id.required=true;
+  id.value=source?.sender||'';
+  id.autocomplete='off';
+  add('label','Gerätetyp','').append(profile);
+  const reset=document.createElement('input');
+  reset.type='number';reset.min='0';reset.max='86400';reset.step='1';reset.required=true;
+  reset.value=source?.resetSeconds??120;
+  const tx=document.createElement('select');
+  tx.add(new Option('Nur Empfang','0'));
+  const reserved=new Set(config.modules.find(m=>m.id==='enocean').devices.map(d=>d.source.channel));
+  for(let i=1;i<=127;i++)if(!reserved.has(i)||source?.channel===i)tx.add(new Option('Virtueller Richtungstaster · Kanal '+i,String(i)));
+  tx.value=String(source?.channel||0);
+  const txField=add('label','Steuerung (Beta)');
+  txField.append(tx);
+  const txHint=add('small','Für die Suche ohne Wandtaster einen freien Sendekanal wählen. Am Aktor Bestätigungstelegramme aktivieren und den Lernmodus für Richtungstaster wählen. „Auf“ einmal senden. Bleibt die Aktor-ID leer, nach dem Einlernen im Normalbetrieb erneut drücken. Nur bei gemeldetem Fahrtstart folgt ein Stoppversuch. Fahrweg freihalten und lokale Bedienung bereithalten.');
+  const trial=add('div','');
+  trial.className='full sourceGrid';
+  trial.hidden=true;
+  let travel=source?.travel,trialStart=0;
+  let refreshTrial=()=>{};
+  const sameActor=()=>id.value.trim().replace(/[: -]/g,'').toUpperCase()===source?.sender;
+  if(source?.kind==='fsb'){
+    trial.hidden=false;
+    const title=document.createElement('strong'),help=document.createElement('small');
+    const info=document.createElement('small'),message=document.createElement('small');
+    const begin=document.createElement('button'),controls=document.createElement('div');
+    for(const element of [title,help,info,message,begin,controls])element.className='full';
+    title.textContent='Probelauf · Position messen';
+    help.textContent='Messung starten, dann von einer bestätigten Endlage vollständig zur anderen und wieder zurück fahren. Jede Richtung einzeln auslösen. Fahrweg freihalten. Ein Zwischenstopp unterbricht die Messfahrt. 0 % offen · 100 % geschlossen.';
+    controls.classList.add('motorButtons');
+    begin.type='button';
+    begin.textContent='Messung starten';
+    trial.append(title,help,begin,controls,info,message);
+    const describe=t=>t?'Auf '+t.up.toFixed(1).replace('.',',')+' s · Ab '+t.down.toFixed(1).replace('.',',')+' s':'Noch keine Fahrzeiten gespeichert.';
+    info.textContent=describe(travel);
+    controls.hidden=true;
+    begin.disabled=true;
+    begin.onclick=()=>{
+      trialStart=trialStart?0:Date.now()+offset;
+      begin.textContent=trialStart?'Messung abbrechen':'Messung starten';
+      controls.hidden=!trialStart;
+      message.textContent=trialStart?'Messung aktiv. Bei unbekannter Position zuerst eine Endlage anfahren.':'Messung beendet. Eine laufende Fahrt vor Ort stoppen.';
+      info.textContent=describe(travel);
+    };
+    if(source.channel&&editing?.enabled!==false){
+      for(const [value,name] of ['Auf','Ab','Stopp'].entries()){
+        const button=document.createElement('button');
+        button.type='button';button.textContent=name;
+        button.onclick=async()=>{
+          if(!trialStart||!sameActor()||Number(tx.value)!==source.channel)return;
+          button.disabled=true;
+          message.textContent='Warte auf Rückmeldung …';
+          try{
+            const r=await fetch('/api/control',{method:'POST',headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},redirect:'error',
+              body:JSON.stringify({nodeId:editing.id,rid:'enocean-'+editing.id,type:135,value,instance:0})});
+            const result=await r.json();
+            message.textContent=result.ok&&result.confirmed!==false?'Fahrbefehl bestätigt.':result.error||'Fahrt vor Ort prüfen.';
+          }catch{message.textContent='Keine Antwort. Fahrt vor Ort prüfen.'}
+          finally{button.disabled=false}
+        };
+        controls.append(button);
+      }
+    }else help.textContent+=' Den vorhandenen Wandtaster verwenden.';
+    refreshTrial=events=>{
+      begin.disabled=!trialStart&&(!online||!sameActor()||Number(tx.value)!==source.channel);
+      if(!trialStart)return;
+      const e=events.find(e=>e.kind==='fsb'&&e.sender===source.sender);
+      const t=e?.travel;
+      const up=t?.upRun?.start>=trialStart?t.upRun.seconds:null;
+      const down=t?.downRun?.start>=trialStart?t.downRun.seconds:null;
+      const state=['Oben · jetzt Ab','Unten · jetzt Auf','Gestoppt · erst Endlage anfahren','Öffnet …','Schließt …'][e?.value];
+      info.textContent=(state||'Erst eine Endlage anfahren')+' · Auf '+(up??'–')+' s · Ab '+(down??'–')+' s';
+      if(up&&down&&sameActor()){
+        travel={up,down};trialStart=0;controls.hidden=true;
+        info.textContent=describe(travel)+' · Zum Übernehmen Gerät speichern.';
+        begin.textContent='Erneut messen';
+        changed();
+      }
+    };
+  }
+  const probeButtons=add('div','');
+  probeButtons.className='full motorButtons';
+  const probeNote=add('small','');
+  probeNote.setAttribute('role','status');
+  const savedActors=add('div','');
+  const recentActors=add('div','');
+  let probing=false,online=false,shutters=[],recentKey='';
+  const known=config.modules.find(m=>m.id==='enocean').devices;
+  function actorChoices(){
+    savedActors.hidden=recentActors.hidden=profile.value!=='fsb'||probing;
+    if(savedActors.hidden)return;
+    const channel=Number(tx.value);
+    const key=JSON.stringify([channel,shutters]);
+    if(key===recentKey)return;
+    recentKey=key;
+    savedActors.replaceChildren();
+    recentActors.replaceChildren();
+    function option(parent,text,action){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=text;
+      button.onclick=action;
+      parent.append(button);
+    }
+    function heading(parent,text){
+      const label=document.createElement('strong');
+      label.textContent=text;
+      parent.append(label);
+      parent.className='full actorChoices';
+    }
+    const actors=known.filter(d=>d.source.kind==='fsb');
+    if(!source&&actors.length&&editExisting){
+      heading(savedActors,'Bereits angelegte Aktoren');
+      for(const d of actors)option(savedActors,d.name+' · '+d.source.sender+' · Bearbeiten',()=>editExisting(d,channel));
+    }
+    heading(recentActors,'Aktorantworten der letzten 2 Minuten');
+    for(const e of shutters){
+      const used=known.find(d=>d.source.sender===e.sender);
+      if(used&&used.source.kind!=='fsb')continue;
+      if(used&&source&&source.sender!==e.sender)continue;
+      const name=used?' · '+used.name:'';
+      const text=e.sender+name+' · '+actorLabel(e)+' · '+new Date(e.time).toLocaleTimeString('de-DE');
+      const existing=used&&!source&&editExisting;
+      option(recentActors,text+(existing?' · Bearbeiten':' · ID übernehmen'),()=>{
+        if(existing)return editExisting(used,channel);
+        if(id.value&&id.value!==e.sender&&!confirm('Eingetragene Aktor-ID durch '+e.sender+' ersetzen?'))return;
+        id.value=e.sender;
+        probeNote.textContent='Aktor-ID '+e.sender+' übernommen. Kanal und Zuordnung vor dem Speichern prüfen.';
+        changed();
+      });
+    }
+    if(recentActors.childElementCount===1){
+      const empty=document.createElement('small');
+      empty.textContent='Noch keine Start- oder Stoppmeldung empfangen. Die Liste aktualisiert sich automatisch.';
+      recentActors.append(empty);
+    }
+  }
+  function actorLabel(e){
+    if(e.value===2)return 'Stopp · '+(e.tenths/10).toLocaleString('de-DE')+' s';
+    return e.value===3?'Start auf':'Start ab';
+  }
+  for(const up of [true,false]){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=(up?'↑ Auf':'↓ Ab')+' · Aktor-ID suchen';
+    button.onclick=()=>probeActor(up);
+    probeButtons.append(button);
+  }
+  function probeState(){
+    actorChoices();
+    probeButtons.hidden=profile.value!=='fsb'||!Number(tx.value)||editing?.enabled===false;
+    for(const button of probeButtons.children)button.disabled=probing||!online;
+    learn.disabled=probing||!online;
+  }
+  async function probeActor(up){
+    if(probing||disposed||probeButtons.hidden||!online)return;
+    const channel=Number(tx.value);
+    probing=true;
+    until=0;
+    learn.textContent='Anlernen starten · 60 s';
+    results.replaceChildren();found.clear();note.textContent='';
+    profile.disabled=tx.disabled=true;
+    id.readOnly=true;
+    probeState();
+    probeNote.textContent='Kanal '+channel+' · Warte auf Bestätigung des Aktors …';
+    try{
+      const response=await fetch('/api/enocean/probe',{method:'POST',headers:{'X-Hue-Panel':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(13500),
+        body:JSON.stringify({channel,up,nodeId:editing?.id,revision:Number(root.closest('dialog')?.dataset.revision??config.revision)})});
+      const result=await response.json();
+      if(disposed)return;
+      if(!response.ok){probeNote.textContent=result.error||'Suche fehlgeschlagen.';return}
+      if(!result.sent){probeNote.textContent='Stick hat den Impuls nicht bestätigt. Fahrzustand prüfen.';return}
+      if(!result.sender){
+        probeNote.textContent=result.ambiguous?'Mehrere Aktoren haben geantwortet. Keine ID übernommen. Fahrzustand prüfen.':
+          result.unexpected?'Abweichende Fahrtrichtung. Keine ID übernommen. Fahrt am Aktor prüfen.':
+          'Impuls gesendet. Keine eindeutige Aktorantwort. Kein Stopp gesendet. Fahrt prüfen. Spätere Meldungen erscheinen unter „Aktorantworten“. Bei einem bereits erfassten Aktor „Bearbeiten“ wählen.';
+        return;
+      }
+      const feedback=result.stopped?'Stopp bestätigt · '+(result.tenths/10).toLocaleString('de-DE')+' s.':
+        result.ended?'Endlage gemeldet.':result.stationary?'Stoppmeldung empfangen.':'Stopp nicht bestätigt. Fahrt vor Ort prüfen!';
+      const used=known.find(d=>d.source.sender===result.sender);
+      const entered=id.value.trim().replace(/[: -]/g,'').toUpperCase();
+      probeNote.textContent='Aktor '+result.sender+' · '+feedback+' ';
+      if(used&&used.id!==editing?.id){
+        probeNote.textContent+='Bereits angelegt als „'+used.name+'“.';
+        if(!source&&used.source.kind==='fsb'&&editExisting){
+          const open=document.createElement('button');
+          open.type='button';open.textContent='„'+used.name+'“ bearbeiten';
+          open.onclick=()=>editExisting(used,channel);
+          probeNote.append(open);
+        }
+      }else if(entered&&entered!==result.sender){
+        probeNote.textContent+='Vorhandene ID bleibt erhalten. Zum Ersetzen Feld leeren und erneut suchen.';
+      }else{
+        id.value=result.sender;
+        probeNote.textContent+='Aktor-ID übernommen. Zuordnung prüfen und speichern.';
+        changed();
+      }
+    }catch{if(!disposed)probeNote.textContent='Antwort fehlt. Fahrzustand vor Ort prüfen.'}
+    finally{
+      probing=false;
+      if(!disposed){profile.disabled=!!source;tx.disabled=false;id.readOnly=false;probeState()}
+    }
+  }
+  const motionLayout=add('label','Bewegung zurücksetzen nach (Sekunden)','');
+  motionLayout.append(reset);
+  const motionHint=add('small','Jede Bewegung startet die Zeit neu. 0 wartet ausschließlich auf eine Meldung des Sensors. Beim Anlernen die Pairing-Taste kurz drücken.');
+  const model=document.createElement('select');
+  model.add(new Option('Allgemeiner Magnetkontakt','generic'));
+  model.add(new Option('EASYFIT EMCSA · S3001-C320','emcsa'));
+  model.value=source?.model==='emcsa'?'emcsa':'generic';
+  const contact=add('label','Kontaktmodell','');
+  contact.append(model);
+  const extraClimate=document.createElement('select');
+  extraClimate.add(new Option('Nur Kontakt','no'));
+  extraClimate.add(new Option('Kontakt + Temperatur und Luftfeuchte · A5-04-03','yes'));
+  extraClimate.value=source?.climate?'yes':'no';
+  const extraLayout=add('label','Messwerte derselben Sender-ID','');
+  extraLayout.append(extraClimate);
+  const extraHint=add('small','');
+  const contactHint=add('small','');
+  const senderLabel=add('label','','');
+  const senderText=document.createElement('span');
+  senderLabel.append(senderText,id);
+  const rocker=document.createElement('select');
+  rocker.add(new Option('Einzelwippe · 2 Tasten','single'));
+  rocker.add(new Option('Doppelwippe · 4 Tasten','double'));
+  rocker.value=source?.rocker||'double';
+  const layout=add('label','Wippenausführung');
+  layout.append(rocker);
+  const hint=add('small','');
+  function showLayout(){
+    probeNote.hidden=txField.hidden=txHint.hidden=tx.disabled=profile.value!=='fsb';
+    probeState();
+    motionLayout.hidden=motionHint.hidden=reset.disabled=profile.value!=='motion';
+    contact.hidden=extraLayout.hidden=profile.value!=='contact';
+    extraHint.hidden=contact.hidden;
+    extraHint.textContent=extraClimate.value==='yes'?'Zusätzliche Werte nur aus A5-04-03. D5 meldet weiterhin den Kontakt.':'Nur bei zusätzlichem A5-04-03-Telegramm derselben ID die Klimawerte aktivieren.';
+    contactHint.hidden=contact.hidden||model.value!=='emcsa';
+    contactHint.textContent='Standardmodus · Magnet entfernen und wieder anlegen. Vergleiche die letzten 8 Stellen der aufgedruckten ID mit dem Fund. Ein Lerntelegramm allein zeigt noch keinen Zustand.';
+    if(profile.value==='climate'){
+      contactHint.hidden=false;
+      contactHint.textContent='EASYFIT ETHSA · A5-04-03. Zum Erkennen des Profils die Lerntaste kurz drücken. A5-Datentelegramme allein enthalten keine Profilkennung.';
+    }
+    senderText.textContent=profile.value==='fsb'?'Aktor-ID · 8 Hex-Zeichen':contact.hidden&&profile.value!=='climate'?'Sender-ID · 8 Hex-Zeichen':'Sender-ID · 8 Stellen oder 12 mit führendem 0000';
+    layout.hidden=hint.hidden=profile.value!=='ft55';
+    hint.textContent=rocker.value==='single'
+      ?'Taste 1 (I) reagiert auf AI oder BI, Taste 2 (O) auf AO oder BO. Gleichzeitige Signale derselben Richtung zählen einmal.'
+      :'AI, AO, BI und BO melden Drücken und Loslassen getrennt.';
+  }
+  tx.onchange=()=>{probeNote.textContent='';probeState();changed()};
+  profile.onchange=model.onchange=extraClimate.onchange=rocker.onchange=()=>{showLayout();changed()};
+  showLayout();
+  let offset=0,disposed=false,until=0,cursor=0,timer,latest=0;
+  const found=new Map();
+  function show(e){
+    if(profile.value==='fsb'?(e.kind!=='fsb'||e.value<2):e.kind==='fsb')return;
+    const key=e.sender+':'+e.kind;
+    const row=found.get(key)||document.createElement('button');
+    row.type='button';
+    const used=known.find(d=>d.source.sender===e.sender);
+    const four=e.kind==='fourbs';
+    const detected=four?(e.eep==='A5-07-03'||!e.eep&&profile.value==='motion'?'motion':'climate'):e.kind;
+    const value=e.kind==='fsb'?actorLabel(e):four?(e.teach?'Lerntelegramm':'Datentelegramm'):e.kind==='ft55'?(e.keys.length?e.keys:e.previous||[]).map(i=>['AI','AO','BI','BO'][i]).join(' + '):
+      ['Geschlossen','Offen','Gekippt'][e.value]??'Lerntelegramm';
+    row.textContent=[e.sender,four?(e.eep||'A5 · Profil unbekannt'):kinds[e.kind],value,e.rssi==null?'':e.rssi+' dBm',used?.name].filter(Boolean).join(' · ');
+    const combine=four&&detected==='climate'&&profile.value==='contact'&&e.sender===id.value.trim().replace(/[: -]/g,'').toUpperCase().replace(/^0000(?=.{8}$)/,'')&&(!used||used.source.sender===source?.sender);
+    if(combine)row.textContent+=' · Klimawerte ergänzen';
+    const own=used&&used.source.sender===source?.sender;
+    const existing=used&&!source&&editExisting;
+    if(existing)row.textContent+=' · Bereits angelegt – bearbeiten';
+    else if(used&&!own)row.textContent+=' · Bereits vergeben';
+    row.disabled=!existing&&((!combine&&((!!used&&!own)||!!source&&source.kind!==detected))||
+      four&&!!e.eep&&!['A5-04-03','A5-07-03'].includes(e.eep));
+    row.onclick=()=>{
+      if(existing){
+        const channel=profile.value==='fsb'&&detected==='fsb'?Number(tx.value):0;
+        editExisting(used,channel);
+        return;
+      }
+      if(four&&!e.eep&&!confirm('A5 ohne Profilkennung. Als '+kinds[detected]+' übernehmen? Bei abweichendem Profil zuerst den Gerätetyp wählen.'))return;
+      if(combine)extraClimate.value='yes';
+      else profile.value=detected;
+      showLayout();
+      id.value=e.sender;
+      changed();
+      until=0;
+      note.textContent='Sender übernommen. Namen und Profil prüfen und speichern.';
+      learn.textContent='Anlernen starten · 60 s';
+      results.replaceChildren();
+    };
+    if(!found.has(key))results.append(row);
+    found.set(key,row);
+  }
+  learn.onclick=()=>{
+    if(until){until=0;learn.textContent='Anlernen starten · 60 s';note.textContent='Suche beendet.';return}
+    found.clear();results.replaceChildren();
+    until=Date.now()+60000;
+    cursor=latest;
+    learn.textContent='Suche stoppen';
+    note.textContent=profile.value==='fsb'?'Fahrt am vorhandenen Taster starten. Start- und Stoppmeldungen werden angeboten.':'Jetzt Griff bewegen, Kontakt öffnen oder Lern- bzw. Sendetaste kurz drücken. Dann den Sender auswählen.';
+  };
+  async function poll(){
+    try{
+      const response=await fetch('/api/enocean',{headers:{'X-Hue-Panel':'1'},cache:'no-store'});
+      const {usb,seq,events,now,shutters:recent=[]}=await response.json();
+      if(disposed)return;
+      shutters=recent;
+      latest=seq;offset=now-Date.now();
+      status.textContent=usb.online?'ESP3 verbunden · '+(usb.model||'EnOcean')+' · '+usb.chip+' · Firmware '+usb.version:usb.message;
+      help.textContent=usb.online?'Die Suche ist passiv. Prüfe bei ähnlichen Funksendern die ID vor dem Speichern.':'USB-Stick am Host anschließen und bash install.sh erneut ausführen. Für generische Adapter siehe README.';
+      start.disabled=!usb.online;online=usb.online;probeState();refreshTrial(events);
+      if(!usb.online&&recording)finishTrace('USB-Verbindung unterbrochen.');
+      if(!contact.hidden){
+        const sender=id.value.trim().replace(/[: -]/g,'').toUpperCase().replace(/^0000(?=.{8}$)/,'');
+        const packet=events.find(e=>e.sender===sender&&e.kind==='fourbs');
+        if(packet)extraHint.textContent='Zuletzt empfangen · '+(packet.eep||'A5 ohne Profilkennung')+' · '+new Date(packet.time).toLocaleString('de-DE')+
+          (packet.eep==='A5-04-03'?'':packet.eep?' · Abweichendes Profil.':' · Profil vor Auswahl prüfen.');
+      }
+      if(until&&(!usb.online||Date.now()>=until)){
+        until=0;
+        learn.textContent='Anlernen starten · 60 s';
+        note.textContent=found.size?'Suche beendet. Sender auswählen.':'Keine passenden Telegramme empfangen.';
+      }
+      if(until){
+        learn.textContent='Suche stoppen · '+Math.ceil((until-Date.now())/1000)+' s';
+        for(const e of (profile.value==='fsb'?shutters:events))if(e.seq>cursor&&e.time>=until-60000+offset)show(e);
+        cursor=seq;
+      }
+    }catch{status.textContent='USB-Status nicht abrufbar.';online=false;probeState()}
+    if(!disposed)timer=setTimeout(poll,until?600:1800);
+  }
+  poll();
+  function showExisting(channel){
+    const adopt=source.kind==='fsb'&&!source.channel&&channel>0;
+    if(adopt)tx.value=String(channel);
+    probeState();
+    changed();
+    note.textContent='Sender '+source.sender+' bereits angelegt. '+(adopt?'Kanal '+channel+' zur Prüfung übernommen. ':'')+'Änderungen erst nach dem Speichern wirksam.';
+    (source.kind==='fsb'?tx:id).focus();
+  }
+  return {showExisting,prepare:()=>!probing,writable:()=>false,get:()=>({sender:id.value,kind:profile.value,
+    ...(profile.value==='fsb'?{channel:Number(tx.value),travel:sameActor()?travel:null}:{}),
+    ...(profile.value==='motion'?{resetSeconds:reset.valueAsNumber}:{}),
+    ...(profile.value==='contact'?{model:model.value,climate:extraClimate.value==='yes'}:{}),
+    ...(profile.value==='ft55'?{rocker:rocker.value}:{})}),dispose(){disposed=true;clearTimeout(timer);finishTrace('Beendet.')}};
 }

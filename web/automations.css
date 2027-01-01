@@ -112,3 +112,5 @@
 .flowWatch{grid-column:1/-1;min-width:0}
 .flowWatch:not(:has(.flowPending:not(:empty),.flowRun:not([hidden]))){display:none}
 .flowPending:not(:empty){padding:9px 12px;border-radius:9px;background:#f2efff;color:#4934c7;font-size:13px;font-variant-numeric:tabular-nums}
+
+.flowStep.flowButtonSetup{grid-template-columns:minmax(0,1fr);margin-top:12px}

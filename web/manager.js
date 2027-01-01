@@ -119,14 +119,23 @@
     const submit=form.querySelector('[type=submit]');
     submit.disabled=false;
     submit.textContent=editing?'Änderungen speichern':'Gerät anlegen';
-    extra=sourceEditor(module,editing?.source,route.onchange,editing);
+    extra=sourceEditor(module,editing?.source,route.onchange,editing,(device,channel)=>{
+      if(busy||editing||module!=='enocean')return;
+      const current=config.modules.find(m=>m.id==='enocean')?.devices.find(d=>d.id===device.id);
+      if(!current||current.source.sender!==device.source.sender||Number(editor.dataset.revision)!==config.revision){
+        $('formError').textContent='Bestand geändert. Bitte neu laden.';
+        return;
+      }
+      add('enocean',current);
+      extra.showExisting(channel);
+    });
     route.onchange();
     const shelly=input('module').value==='shelly';
     $('shellyFields').hidden=!shelly;
     ip.disabled=!shelly;
     ip.required=shelly;
     resetProbe();
-    $('effect').textContent=module==='hue'?'Der Name gilt für den Manager und seine Ausgaben. In der Hue App bleibt er unverändert.':(extra?'':shelly?'Shelly ab Gen 2 ohne Passwort. ':'Virtuelles Licht mit Dimmer. ')+
+    $('effect').textContent=module==='virtual_button'?'Drücken sendet einen kurzen Impuls. In homee kannst du den Tastenzustand als Auslöser verwenden.':module==='hue'?'Der Name gilt für den Manager und seine Ausgaben. In der Hue App bleibt er unverändert.':(extra?'':shelly?'Shelly ab Gen 2 ohne Passwort. ':'Virtuelles Licht mit Dimmer. ')+
       'Weitere Wege unter „Anbindung“ aktivieren.';
   }
   function add(id,device){
@@ -153,7 +162,7 @@
     $('editorTitle').textContent=device?'Gerät bearbeiten · #'+device.id:'Gerät anlegen';
     fieldsChanged();
     $('formError').textContent='';
-    editor.showModal();
+    if(!editor.open)editor.showModal();
     editor.scrollTop=0;
     if(extra?.focus)extra.focus();else input('name').focus();
   }
@@ -187,9 +196,13 @@
     if(config&&!busy)openExpert({action:'expert',id:d.id,rid:d.rid,revision:config.revision},change);
   });
   window.saveRobotProgram=payload=>change({...payload,action:'robot-program'});
-  async function change(payload){
+  window.createAutomationButton=async(name,route)=>{
+    const data=await change({module:'virtual_button',action:'add',name,route,revision:config.revision},true);
+    return data.modules.find(m=>m.id==='virtual_button').devices.find(d=>d.name===name).id;
+  };
+  async function change(payload,inline=false){
     if(busy){
-      if(payload.experts||payload.action==='robot-program')throw Error('Aktion läuft bereits. Bitte erneut versuchen.');
+      if(inline||payload.experts||payload.action==='robot-program')throw Error('Aktion läuft bereits. Bitte erneut versuchen.');
       return;
     }
     busy=true;revision++;controls();
@@ -206,8 +219,9 @@
       const info={live:' Im laufenden Betrieb übernommen.',restart:' Dienst wird neu gestartet.',started:' Dienst startet.',stopped:' Keine aktiven Geräte.'};
       notify(message+(info[data.applied]||''));
       setTimeout(()=>$('reload').click(),1200);
+      return data;
     }catch(error){
-      if(payload.experts||payload.action==='robot-program')throw error;
+      if(inline||payload.experts||payload.action==='robot-program')throw error;
       if(editor.open)$('formError').textContent=error.message;
       else notify(error.message,true);
     }finally{
@@ -217,7 +231,11 @@
   $('provider').onchange=fieldsChanged;
   let activeModule='';
   function selectModule(id){
+    const opening=id==='calendar'&&activeModule!==id;
     activeModule=id;
+    $('manual').hidden=id==='calendar';
+    $('calendarModule').hidden=id!=='calendar';
+    if(opening)document.dispatchEvent(new Event('calendar-open'));
     $('addDevice').textContent=id==='zwave'?'Anlernen, entfernen oder übernehmen':'＋ Gerät anlegen';
     const mod=config.modules.find(m=>m.id===id);
     $('catalog').hidden=!!id;
@@ -258,10 +276,16 @@
     if(extra?.prepare&&!extra.prepare(payload,warnings))return;
     if(editing){
       if(originalRoute!==payload.route)warnings.push((originalRoute==='mqtt'?'Die MQTT-Anmeldung wird entfernt. ':'')+'homee übernimmt IDs und Automationen beim Wechsel nicht automatisch.');
-      const changedTarget=payload.module==='motionblinds'
+      const changedTarget=payload.module==='enocean'?payload.source.sender!==editing.source.sender:payload.module==='motionblinds'
         ?payload.source.host!==editing.source.host||payload.source.mac!==editing.source.mac
         :JSON.stringify(payload.source)!==JSON.stringify(editing.source);
-      if(editing.source&&!['modbus','mqtt'].includes(payload.module)&&changedTarget){
+      if(payload.module==='enocean'&&editing.source.climate&&!payload.source.climate)
+        warnings.push('Temperatur und Luftfeuchte entfallen. Bitte Automationen prüfen.');
+      if(payload.module==='enocean'&&payload.source.kind==='ft55'&&payload.source.rocker!==(editing.source.rocker||'double')){
+        warnings.push(payload.source.rocker==='single'
+          ?'Die Einzelwippe fasst A und B zusammen. Taste 3 und 4 entfallen. Bitte Automationen prüfen. Bei doppelten Expertenzuordnungen bleibt A erhalten.'
+          :'Die Doppelwippe trennt A und B. Bitte Automationen und eigene vHiH-Zuordnungen prüfen.');
+      }else if(editing.source&&!['modbus','mqtt'].includes(payload.module)&&changedTarget){
         warnings.push('Die Geräte-ID bleibt bestehen. Geänderte Ziele gelten auch für bisherige Befehle. Bitte Zuordnung und Automationen prüfen.');
       }
       if(editing.ip){
@@ -302,7 +326,8 @@
     previous=signature;
     const catalog=$('catalog'), list=$('manualList');
     catalog.replaceChildren();list.replaceChildren();
-    for(const m of config.modules){
+    for(const m of [...config.modules,{id:'calendar',name:'iCal · Kalender',description:'Termine abonnieren und wiederkehrende Ereignisse wie Frühschicht oder Müllabfuhr für Automationen filtern.',devices:[]}]){
+      const calendar=m.id==='calendar';
       const hue=m.id==='hue',count=m.devices.filter(d=>d.enabled).length;
       const card=el('article',null,'card integration '+m.id);
       const top=el('div',null,'moduleTop');
@@ -310,15 +335,16 @@
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
       svg.setAttribute('class','i');
       const use=document.createElementNS(svg.namespaceURI,'use');
-      use.setAttribute('href',hue?'#layers':m.id==='roborock'?'#vacuum':m.id==='homeconnect'?'#layers':m.id==='zwave'?'#net':['audio','sonos'].includes(m.id)?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
+      use.setAttribute('href',hue?'#layers':m.id==='roborock'?'#vacuum':m.id==='homeconnect'?'#layers':m.id==='zwave'?'#net':['audio','sonos','echo'].includes(m.id)?'#speaker':m.id==='demo_default'?'#bulb':m.id==='mqtt'?'#net':m.id==='motionblinds'||m.id==='velux'?'#layers':'#chip');
       svg.append(use);icon.append(svg);
-      const status=hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
+      const status=calendar?'ICS':hue?(config.paired?'Gekoppelt':'Nicht gekoppelt'):count?count+' aktiv':'Nicht eingerichtet';
       top.append(icon,el('span',status,(hue?config.paired:count)?'badge ready':'badge'));
-      const action=button(hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='sonos'?'Räume':m.id==='roborock'?'Roboter':m.id==='homeconnect'?'Hausgeräte':['zwave','bosch'].includes(m.id)?'Geräte':m.name)+' anlegen',
-        ()=>hue?document.querySelector('button[data-view=settings]').click():add(m.id),hue?'primary':'');
+      const action=button(calendar?'Kalender verwalten →':hue?(config.paired?'Hue-Panel öffnen  →':'Hue Bridge koppeln  →'):'＋ '+(m.id==='demo_default'?'Testlicht':m.id==='motionblinds'?'Gateway':m.id==='velux'?'Antriebe':m.id==='sonos'?'Räume':m.id==='roborock'?'Roboter':m.id==='homeconnect'?'Hausgeräte':['zwave','bosch'].includes(m.id)?'Geräte':m.name)+' anlegen',
+        ()=>calendar?selectModule('calendar'):hue?document.querySelector('button[data-view=settings]').click():add(m.id),hue?'primary':'');
       const heading=el('h2',m.name);
       if(m.id==='velux')heading.append(el('span','Fenster · Beta','windowBeta'));
       const open=button('',()=>{
+        if(calendar)return selectModule('calendar');
         if(hue){
           $('deviceSearch').value='';
           $('deviceFilter').value='hue';
@@ -329,7 +355,7 @@
         selectModule(m.id);
         $('moduleHeading').focus();
       },'openModule');
-      open.setAttribute('aria-label',m.name+' · Geräte anzeigen');
+      open.setAttribute('aria-label',calendar?'Kalender verwalten':m.name+' · Geräte anzeigen');
       action.classList.add('moduleAdd');
       card.append(top,heading,el('p',m.description),action,open);
       catalog.append(card);
@@ -337,11 +363,12 @@
         const row=el('div',null,'row');
         row.dataset.module=m.id;
         const info=el('div');
-        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+(device.source?' · '+(m.id==='audio'?device.source.items.length+' Durchsagen':device.source.host||device.source.motor||device.source.model):'')+' · '+choices[routeOf(device.id)]));
+        info.append(el('strong',device.name),el('small','#'+device.id+' · '+m.name+(device.ip?' · '+device.ip+' · '+(parts(device).length>1?'Kanäle ':'Kanal ')+parts(device).map(c=>c.channel).join(', '):'')+(device.source&&m.id!=='enocean'?' · '+(m.id==='audio'?device.source.items.length+' Durchsagen':device.source.host||device.source.motor||device.source.model):'')+' · '+choices[routeOf(device.id)]));
         if(device.source?.window)info.querySelector('strong').append(el('span','Dachfenster · Beta','windowBeta'));
         const badge=el('span','Pausiert','badge');
         if(device.enabled)badge.dataset.stateId=device.id;
         if(m.id==='demo_default')badge.dataset.virtual='1';
+        if(m.id==='enocean')info.append(el('small',device.source.sender+' · '+({fsb:'Eltako FSB61NP · '+(device.source.channel?'Sendekanal '+device.source.channel:'nur Empfang'),handle:'Fenstergriff',motion:'NodOn Bewegungsmelder · A5-07-03',climate:'Temperatur und Luftfeuchte · A5-04-03',contact:device.source.climate?'Kontakt + Temperatur und Luftfeuchte':device.source.model==='emcsa'?'EASYFIT EMCSA · S3001-C320':'Kontakt',ft55:device.source.rocker==='single'?'FT55 · Einzelwippe':'FT55 · Doppelwippe'})[device.source.kind]));
         if(m.id==='zwave')info.append(el('small','Node '+device.source.nodeId+' · Profil '+device.source.profile+' · '+device.source.points.length+' Attribute'));
         if(m.id==='mqtt')info.append(el('small',device.source.availability?
           'Erreichbarkeit über '+device.source.availability.topic:'Erreichbarkeit über Broker'));

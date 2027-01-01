@@ -1,3 +1,4 @@
+import {upgradeScenes} from './modules/zwave-scenes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
@@ -45,5 +46,11 @@ export function init(){
   if(config.hue || config.shelly)throw Error('Das alte hihmodul-Datenformat muss separat migriert werden.');
   if (config.ip && !localIp(config.ip)) throw Error('Ungültige lokale Hue-IP');
   migrateRobots(config);
+  upgradeScenes(config);
+  // Before 7.75 the default FT55 double rocker also saved profile 26 in expert plans.
+  for(const d of config.devices||[]){
+    if(d.module==='enocean'&&d.source?.kind==='ft55'&&d.expert?.profile===26&&!d.expert.ft55ProfileExplicit)
+      d.expert.profile=24;
+  }
   return {config,creds,identity};
 }

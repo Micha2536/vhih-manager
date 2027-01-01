@@ -1,0 +1,10 @@
+#calendarModule .calRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:15px 0}
+#calendarModule h3{margin:0 auto 0 0;overflow-wrap:anywhere}
+#calendarModule article{background:#f6f7fc;border:1px solid #e1e4f2;border-radius:14px;padding:4px 18px 16px;margin:12px 0;overflow-wrap:anywhere}
+#calendarModule article strong{color:#ab391e}
+#calendarModule summary{cursor:pointer;color:#5843de;font-weight:600}
+#calendarModule form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
+#calendarModule form .calRow{grid-column:1/-1;justify-content:flex-end}
+#calendarModule label{display:grid;gap:7px;min-width:0;font-weight:600}
+#calendarModule :is(input,select){min-width:0;width:100%}
+#calendarModule [hidden]{display:none}

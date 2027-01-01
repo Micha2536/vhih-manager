@@ -3,9 +3,9 @@
 const el=id=>document.getElementById(id);
 
 el('portCheck').href='http://'+location.hostname+':7681/vhih-check';
-const moduleKinds=['audio','roborock','homeconnect','zwave','sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
-const names={audio:'Sprachausgabe & Audio',roborock:'Roborock',homeconnect:'Bosch Home Connect',zwave:'Z-Wave JS UI',sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
-const labels={6:'Solltemperatur',7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
+const moduleKinds=['virtual_button','echo','enocean','audio','roborock','homeconnect','zwave','sonos','bosch','mqtt','modbus','velux','motionblinds','shelly','demo_default'];
+const names={virtual_button:'Virtueller Taster',echo:'Amazon Echo',enocean:'EnOcean',audio:'Sprachausgabe & Audio',roborock:'Roborock',homeconnect:'Bosch Home Connect',zwave:'Z-Wave JS UI',sonos:'Sonos',bosch:'Bosch Smart Home',modbus:'Modbus TCP',mqtt:'MQTT-Eingang',velux:'VELUX ACTIVE',motionblinds:'MotionBlinds',shelly:'Shelly',demo_default:'Testlicht',light:'Licht',room:'Raum',zone:'Zone',device:'Sensor / Taster',relative_rotary:'Drehregler'};
+const labels={10:'Fensterposition',14:'Kontakt',6:'Solltemperatur',7:'Luftfeuchte',15:'Position',135:'Auf / Ab / Stopp',195:'Spannung',1:'Ein/Aus',2:'Dimmen',4:'Energie',267:'Leistung',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur',177:'Identifikation'};
 const directions={
   automation:'Automationen',homeeIn:'homee → Manager',homeeOut:'Manager → homee',
   toModule:'Manager → Modul',fromModule:'Modul → Manager',
@@ -30,10 +30,16 @@ function value(a){
   const v=a.value;
   if(v==null)return a.display||'–';
   if(a.display)return a.display;
-  if(a.type===1)return v?'Ein':'Aus';
+  if(a.type===33&&a.rssi!=null)return ['Schwach','Mäßig','Gut','Sehr gut'][v]+' · '+a.rssi+' dBm';
+  if(a.type===1||a.type===177&&a.instance>0)return v?'Ein':'Aus';
   if(a.type===135)return ['Geöffnet','Geschlossen','Gestoppt','Öffnet','Schließt'][v]??String(v);
   if(a.type===25)return v?'Bewegung':'Keine Bewegung';
   if(a.type===23)return '#'+Number(v).toString(16).padStart(6,'0').toUpperCase();
+  if(a.type===10)return ['Geschlossen','Offen','Gekippt'][v]??String(v);
+  if(a.type===14)return v?'Offen':'Geschlossen';
+  if(a.type===171)return v?'Doppelklick':'–';
+  if(a.type===310)return v?'Gehalten':'Losgelassen';
+  if(a.type===304)return v?'Impuls':'Bereit';
   if(a.type===40)return v===1?'Gedrückt':'Losgelassen';
   const unit=a.customUnit??(({15:'%',2:'%',5:'°C',6:'°C',8:'%',11:'Hue-Rohwert',42:'Mirek'})[a.type]||a.unit||'');
   return Number(v).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unit:'');
@@ -82,11 +88,12 @@ function status(s){
 function deviceControls(card,d){
   const c=d.controls||{};
   const sonos=d.kind==='sonos',robot=d.kind==='roborock';
-  const types=(robot?[]:sonos?[2]:[1,6,2,42,23,15]).filter(t=>c[t]);
+  const types=(robot||d.kind==='virtual_button'?[]:sonos||d.kind==='echo'?[2]:[1,6,2,42,23,15]).filter(t=>c[t]);
   const switches=['shelly','mqtt','bosch','zwave'].includes(d.kind)?Object.keys(c).filter(k=>k==='1'||k.startsWith('1:')):[];
+  const effects=d.kind==='light'?Object.keys(c).filter(k=>k.startsWith('177:')&&c[k].effect):[];
   const multi=switches.length>1;
   if(d.kind==='zwave')types.push(...Object.keys(c).filter(k=>k.startsWith('2:')));
-  const signature=JSON.stringify([d.rid,d.name,d.window,(robot||d.kind==='audio')&&config?.revision,robot&&Object.entries(c).map(([k,v])=>[k,v.name]),switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
+  const signature=JSON.stringify([d.rid,d.name,d.window,!!c[135],effects.map(k=>[k,c[k].effect]),(robot||d.kind==='audio'||d.kind==='echo')&&config?.revision,robot&&Object.entries(c).map(([k,v])=>[k,v.name]),switches.map(k=>[k,c[k].channel,c[k].name]),...types.map(t=>[t,c[t].min,c[t].max])]);
   if(card.signature!==signature){
     card.signature=signature;
     const toolbar=field('div','','lamp-controls');
@@ -101,6 +108,24 @@ function deviceControls(card,d){
         const button=field('button',title);
         button.type='button';
         button.onclick=()=>submit(1,instance>1?1:Number(!card.device.controls[instance?'1:1':1].value),instance);
+        transport.append(button);
+      }
+      toolbar.append(now,transport);
+    }
+    if(d.kind==='virtual_button'&&c[1]){
+      const press=field('button','Taster drücken','primary');
+      press.type='button';
+      press.onclick=()=>submit(1,1,0);
+      toolbar.append(press);
+    }
+    if(d.kind==='echo'&&c[1]){
+      toolbar.classList.add('sonosPlayer');
+      const resume=field('button','Fortsetzen');
+      resume.type='button';resume.onclick=()=>submit(1,1,0);
+      transport.append(resume);
+      for(const [key,control] of Object.entries(c))if(key.startsWith('1:')){
+        const button=field('button',control.name);
+        button.type='button';button.onclick=()=>submit(1,1,Number(key.slice(2)));
         transport.append(button);
       }
       toolbar.append(now,transport);
@@ -124,11 +149,42 @@ function deviceControls(card,d){
       toolbar.append(transport);
 
     }
+    const effectButtons=new Map();
+    if(effects.length){
+      const group=field('div','','hueEffects');
+      group.append(field('strong','Lichteffekt'));
+      for(const key of effects){
+        const button=field('button',c[key].name);
+        button.type='button';
+        button.title=c[key].effect;
+        button.onclick=()=>submit(177,1,Number(key.slice(4)));
+        effectButtons.set(key,button);
+        group.append(button);
+      }
+      const off=field('button','Kein Effekt');
+      off.type='button';
+      off.onclick=()=>{
+        const key=effects.find(k=>card.device.controls[k].value)||effects[0];
+        submit(177,0,Number(key.slice(4)));
+      };
+      effectButtons.set('off',off);
+      group.append(off);
+      toolbar.append(group);
+    }
     const render=()=>{
+      if(d.kind==='virtual_button'&&c[1])toggle.textContent=card.device.controls[1].value?'Gedrückt':'Losgelassen';
+      if(effects.length){
+        const active=effects.find(k=>card.device.controls[k].value)||'off';
+        for(const [key,btn] of effectButtons)btn.setAttribute('aria-pressed',String(active===key));
+      }
       if(robot&&c[1]){
         const attrs=card.device.attrs;
         toggle.textContent=attrs.find(a=>a.type===45)?.display||'–';
         transport.children[0].disabled=!!card.device.controls[1].value;
+      }
+      if(d.kind==='echo'&&c[1]){
+        now.textContent=card.device.attrs.find(a=>a.type===2&&a.instance===1)?.display||'';
+        toggle.textContent=card.device.controls[1].value?'Spielt':'Pausiert / Stopp';
       }
       if(sonos&&c[1]){
         const state=card.device.controls;
@@ -152,6 +208,7 @@ function deviceControls(card,d){
       if(card.signature!==signature||card.pending)return;
       const nodeId=d.id,rid=d.rid;
       card.pending=true;
+      for(const btn of effectButtons.values())btn.disabled=true;
       for(const {input} of inputs)input.disabled=true;
       note.textContent='Wird gesendet …';
       note.classList.remove('failed');
@@ -172,19 +229,20 @@ function deviceControls(card,d){
         note.classList.add('failed');
       }finally{
         card.pending=false;
+        for(const btn of effectButtons.values())btn.disabled=false;
         for(const {input} of inputs)input.disabled=false;
         if(card.signature===signature){
           if(accepted)card.cache=null;
           else render();
         }
-        setTimeout(()=>{if(active==='devices')load()},450);
+        if(active==='devices'&&card.isConnected)drawDevices(new Set([nodeId]));
       }
     }
     if(multi)toggle.textContent=switches.length+' Kanäle';
     for(const key of multi?[...switches,...types.filter(t=>t!==1)]:types){
       const [type,instance=0]=String(key).split(':').map(Number);
       const input=field('input');
-      const caption=d.kind==='zwave'?c[key].name:sonos?'Lautstärke':d.kind==='audio'?c[key].name:labels[type];
+      const caption=d.kind==='zwave'?c[key].name:sonos||d.kind==='echo'?'Lautstärke':d.kind==='audio'?c[key].name:labels[type];
       input.setAttribute('aria-label',d.name+' · '+caption);
       const output=field('b');
       const display=v=>{output.textContent=v==null?'–':type===42?Math.round(1000000/v)+' K':value({type,value:v})};
@@ -235,8 +293,9 @@ function deviceControls(card,d){
       card.ui.planner=robotPlanner(d.id,instance=>submit(1,1,instance),Boolean(c[1]));
       card.children[1].append(card.ui.planner);
     }
+    else if(d.kind==='virtual_button')card.children[1].append(field('small','Ein Druck löst verknüpfte Automationen aus. Nach 0,5 Sekunden lässt der Taster automatisch los.'));
     else if(sonos&&c[1])card.children[1].append(field('small','Wiedergabe und Titelwechsel gelten für die Gruppe. Lautstärke und Stumm gelten für diesen Raum.'));
-    else if(d.kind!=='bosch'&&!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
+    else if(!effects.length&&d.kind!=='bosch'&&!multi&&toolbar.children.length)card.children[1].append(field('small',types.length===2?'Dimmen schaltet das Licht ein.':'Dimmen, Farbe und Farbtemperatur schalten das Licht ein.'));
     card.children[1].hidden=!robot&&!toolbar.children.length;
   }
   card.device=d;
@@ -244,12 +303,13 @@ function deviceControls(card,d){
   if(!card.pending)card.ui.render();
   return card.ui;
 }
-function drawDevices(){
+function drawDevices(changed){
+  const partial=changed instanceof Set&&el('deviceFilter').value!=='problem';
   const q=el('deviceSearch').value.toLowerCase().trim(), filter=el('deviceFilter').value;
   const list=el('deviceList');
-  const results=devices.filter(d=>(!filter||(filter==='hue'?!moduleKinds.includes(d.kind):filter==='problem'?d.status!=='present':d.kind===filter))&&
+  const results=partial?devices.filter(d=>changed.has(d.id)&&el("dev"+d.id)):devices.filter(d=>(!filter||(filter==='hue'?!moduleKinds.includes(d.kind):filter==='problem'?d.status!=='present':d.kind===filter))&&
     [d.name,d.expert?.name,d.id,d.rid,...Object.values(d.pins),...d.attrs.flatMap(a=>[a.id,a.name,labels[a.type]])].join(' ').toLowerCase().includes(q));
-  el('deviceCount').textContent=results.length+' von '+devices.length+' Geräten · '+results.reduce((n,d)=>n+d.attrs.length,0)+' Attribute';
+  if(!partial)el('deviceCount').textContent=results.length+' von '+devices.length+' Geräten · '+results.reduce((n,d)=>n+d.attrs.length,0)+' Attribute'+(liveReady?' · Live':' · Momentaufnahme');
   const keep=new Set();
   for(const d of results){
     const key='dev'+d.id;
@@ -276,9 +336,16 @@ function drawDevices(){
     label.append(ui.note);
     const summary=card.firstChild;
     const direction=['velux','motionblinds'].includes(d.kind)&&d.attrs.find(a=>a.type===135);
+    const shutterPosition=d.kind==='enocean'&&d.attrs.find(a=>a.type===15&&a.value!=null);
     const summaryValue=d.status==='present'&&d.attrs.length?
-      value(main[0]||d.attrs[0])+(direction?' · '+value(direction):''):'–';
-    const current=d.controls?.[1]?ui.toggle:field('span',summaryValue,'value');
+      value(main[0]||d.attrs[0])+(shutterPosition?' · '+value(shutterPosition):'')+(direction?' · '+value(direction):''):'–';
+    const keys=d.kind==='enocean'&&d.status==='present'?d.attrs.filter(a=>a.type===40):[];
+    const held=keys.filter(a=>a.value===1);
+    const latest=keys.filter(a=>a.press).sort((a,b)=>b.press.at-a.press.at)[0];
+    const short=a=>String(a.instance+1);
+    const buttonValue=held.length?'Taste '+held.map(short).join(' + ')+' gedrückt':
+      latest?'Zuletzt Taste '+short(latest):null;
+    const current=d.controls?.[1]?ui.toggle:field('span',buttonValue||summaryValue,'value');
     if(!summary.childNodes.length)summary.append(field('span','#'+d.id,'num'),label,field('span'),current);
     else summary.children[1].replaceWith(label);
     summary.children[2].replaceWith(field('span',states[d.status],'state '+d.status));
@@ -287,7 +354,46 @@ function drawDevices(){
     const more=field('details','','boschMore');
     more.open=!!body.querySelector('.boschMore[open]');
     more.append(field('summary','Weitere Modulwerte ('+extra+') · ohne HiH'));
+    const keepSettings=!!body.querySelector('.waveSettings[open]');
     body.replaceChildren(field('small','Profil '+d.profile+(moduleKinds.includes(d.kind)?' · Modul-ID ':' · Hue-ID ')+(d.rid||'offen')));
+    if(d.scenes?.length){
+      const section=field('section','','waveScenes');
+      section.append(field('strong','Szenen · '+d.scenes.length+' Tasten'),
+        field('small','Wähle einen Tastendruck als Auslöser einer neuen Automation.'));
+      const grid=field('div','','waveSceneGrid');
+      for(const scene of d.scenes){
+        const item=field('div','','waveScene');
+        item.append(field('strong',scene.name),field('small',scene.at?scene.label+' · '+date(scene.at):'Noch kein Tastendruck'));
+        if(d.indicatorModes?.length){
+          const mode=d.indicatorModes[scene.instance];
+          item.append(field('small','LED '+(scene.instance+1)+' · '+(mode===0?'Extern steuerbar':
+            'Parameter '+(4+scene.instance)+' auf 0 stellen (aktuell '+(mode??'unbekannt')+')')));
+        }
+        const actions=field('div');
+        for(const [type,title] of [[40,'Kurz'],[171,'Doppelt'],[310,'Halten']]){
+          if(!d.attrs.some(a=>a.instance===scene.instance&&a.type===type))continue;
+          const link=field('button',title);
+          link.type='button';
+          link.setAttribute('aria-label',scene.name+' · '+title+' als Auslöser');
+          link.onclick=()=>document.dispatchEvent(new CustomEvent('automation-scene',{
+            detail:{nodeId:d.id,instance:scene.instance,type}
+          }));
+          actions.append(link);
+        }
+        item.append(actions);grid.append(item);
+      }
+      section.append(grid);
+      if(d.indicatorModes?.length)section.append(field('small','Gerätestatus anzeigen · In Z-Wave JS UI die gewünschte LED auf Modus 0 stellen. In einer zweiten Automation bei Statusänderung die LED auswählen und den Ein/Aus-Wert vom Gerät übernehmen.'));
+      if(d.waveSettings?.length){
+        const settings=field('details','','waveSettings');
+        settings.open=keepSettings;
+        settings.append(field('summary','Heatit · Einstellungen beim letzten Geräteabgleich'),
+          field('small','Änderungen sind in Z-Wave JS UI möglich.'));
+        for(const p of d.waveSettings)settings.append(field('div','#'+p.number+' · '+p.name+' — '+p.value));
+        section.append(settings);
+      }
+      body.append(section);
+    }
     const links=field('div','','flowLinks');
     if(d.automations?.length){
       links.append(field('strong','Verwendet in Automationen'));
@@ -327,6 +433,12 @@ function drawDevices(){
       const row=field('div','','attr');
       const info=field('div',a.name||labels[a.type]||'Attribut');
       info.append(field('small','#'+a.id+' · Typ '+a.type+' · Instanz '+a.instance+(a.min!=null?' · Bereich '+a.min+' bis '+a.max:'')+(a.editable?' · steuerbar':'')));
+      if(a.press){
+        const {at,count,released}=a.press;
+        info.append(field('small','Letzter Druck · '+date(at)+' · '+count+'×'+
+          (released!=null?' · '+Math.max(0,released-at)+' ms':''),'buttonHistory'));
+        if(a.value===1)row.classList.add('buttonHeld');
+      }
       if(d.pins[a.id])info.append(field('small','Dienst '+d.pins[a.id]));
       if(a.target!==a.value)info.append(field('small','Sollwert '+value({...a,value:a.target})));
       if(d.kind==='homeconnect'&&a.type===2&&!a.editable&&!a.display){
@@ -339,11 +451,14 @@ function drawDevices(){
     }
     if(extra)body.append(more);
   }
+  if(partial)return;
   for(const child of [...list.children])if(!keep.has(child.id))child.remove();
   results.forEach((d,i)=>{const card=el('dev'+d.id);if(list.children[i]!==card)list.insertBefore(card,list.children[i]||null)});
   if(!results.length)list.append(field('p',!last?.ready?'Bestand nicht verfügbar.':'Keine passenden Geräte.','empty'));
 }
-function drawLog(page){
+let logLines=[];
+function drawLog(page={}){
+  logLines=[];
   const fragment=document.createDocumentFragment();
   for(const e of events){
     const title=[e.name,e.id?'#'+e.id:'',e.attr?'· '+e.attr:''].filter(Boolean).join(' ');
@@ -356,11 +471,15 @@ function drawLog(page){
     t.append(field('small',new Date(e.time).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})+' · #'+e.seq));
     const display=e.value==null||e.unit==='text'?'':e.type===135&&e.text.startsWith('Befehl')?['Auf','Ab','Stopp'][e.value]??e.value:
       e.type?value(e):e.text==='Erreichbarkeit'||e.text==='Gerät'?(e.value===1?'Erreichbar':'Unerreichbar'):e.value;
-    row.append(t,field('b',directions[e.direction]||e.direction,e.direction),info,field('span',display));
+    const direction=directions[e.direction]||e.direction;
+    row.append(t,field('b',direction,e.direction),info,field('span',display));
+    logLines.push([t.title,'#'+e.seq,direction,title,text,e.sender,display]
+      .filter(part=>part!=null&&part!=='').join(' | ').replace(/[\r\n]+/g,' '));
     fragment.append(row);
   }
   if(!fragment.childNodes.length)fragment.append(field('p','Keine passenden Meldungen in den letzten 24 Stunden.','empty'));
   el('logList').replaceChildren(fragment);
+  el('markLog').disabled=!logLines.length;
   el('older').disabled=!page.more;
   el('newer').disabled=cursors.length===1;
   el('logPage').textContent='Seite '+cursors.length;
@@ -368,12 +487,38 @@ function drawLog(page){
   el('logNotice').hidden=!page.logError;
   el('logNotice').textContent=page.logError?'Speichern fehlgeschlagen. Freien Speicherplatz prüfen.':'';
 }
+const logText=el('logText'),logCopy=el('logCopy'),copyStatus=el('copyStatus');
+el('markLog').onclick=()=>{
+  logText.value=logLines.join('\n');
+  el('logScope').textContent=el('logPage').textContent+' · '+logLines.length+
+    (logLines.length===1?' Meldung':' Meldungen')+' · Neueste zuerst';
+  copyStatus.textContent='Alles markiert. Du kannst auch einen Ausschnitt auswählen.';
+  logCopy.showModal();
+  logText.focus();
+  logText.select();
+  logText.scrollTop=0;
+};
+el('copyLog').onclick=async()=>{
+  logText.focus();
+  if(logText.selectionStart===logText.selectionEnd)logText.select();
+  const text=logText.value.slice(logText.selectionStart,logText.selectionEnd);
+  try{
+    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+    else if(!document.execCommand('copy'))throw Error();
+    copyStatus.textContent='In die Zwischenablage kopiert.';
+  }catch{
+    copyStatus.textContent='Bitte über das Auswahlmenü oder mit ⌘C bzw. Strg+C kopieren.';
+  }
+};
+logCopy.onclose=()=>{logText.value=''};
 function resetLog(){
+  el('markLog').disabled=true;
   cursors=[0];queryDirty=true;
 }
 function turnPage(older){
   if(older&&events.length)cursors.push(events.at(-1).seq);
   else if(!older&&cursors.length>1)cursors.pop();
+  el('markLog').disabled=true;
   paused=queryDirty=true;
   el('pause').textContent='Zur Live-Ansicht';
   el('older').disabled=el('newer').disabled=true;
@@ -389,12 +534,73 @@ async function fetchView(view){
     return await r.json();
   }finally{clearTimeout(timeout)}
 }
+let connection,liveReady=false;
+async function streamDevices(stamp){
+  const controller=connection=new AbortController();
+  let deadline;
+  function timeout(ms){
+    clearTimeout(deadline);
+    deadline=setTimeout(()=>controller.abort(),ms);
+  }
+  timeout(8000);
+  try{
+    const response=await fetch('/api/devices/live',{headers:{'X-Hue-Panel':'1'},signal:controller.signal,cache:'no-store',redirect:'error'});
+    if(!response.ok||!response.body)throw Error('Live-Verbindung fehlt');
+    const reader=response.body.getReader(),decoder=new TextDecoder();
+    let pending='';
+    const byId=new Map();
+    while(stamp===sequence){
+      const {done,value}=await reader.read();
+      if(done||stamp!==sequence)return;
+      timeout(40000);
+      const lines=(pending+decoder.decode(value,{stream:true})).split('\n');
+      pending=lines.pop();
+      const changed=new Set();
+      for(const line of lines)if(line){
+        const {initial,device,status:health,programId,run}=JSON.parse(line);
+        if(initial){
+          liveReady=true;
+          status(initial);
+          devices=initial.devices;
+          for(const d of devices)byId.set(d.id,d);
+          drawDevices();
+        }else if(health)status(health);
+        else if(device){
+          const old=byId.get(device.id);
+          if(!old)return;
+          device.automations=old.automations;
+          devices[devices.indexOf(old)]=device;
+          byId.set(device.id,device);
+          changed.add(device.id);
+        }else if(run){
+          for(const d of devices)if(d.kind==='roborock'&&config?.devices?.find(x=>x.id===d.id)?.programs?.some(p=>p.id===programId)){
+            (d.runs??={})[programId]=run;
+            changed.add(d.id);
+          }
+        }
+      }
+      if(changed.size)drawDevices(changed);
+    }
+  }finally{
+    clearTimeout(deadline);
+    controller.abort();
+    if(connection===controller)connection=null;
+  }
+}
 async function load(){
   clearTimeout(timer);
   const stamp=++sequence;
+  connection?.abort();
+  liveReady=false;
   if(document.hidden)return;
   try{
 
+    if(active==='devices'){
+      try{await streamDevices(stamp)}catch{/* Retry after a regular snapshot. */}
+      if(stamp!==sequence)return;
+      liveReady=false;
+      drawDevices();
+    }
     const log=active==='events'&&(!paused||queryDirty);
     const params=new URLSearchParams({before:cursors.at(-1),q:el('logSearch').value,direction:el('logFilter').value});
     const result=await fetchView(log?'events&'+params:active==='modules'?'devices':['settings','output','automations'].includes(active)||paused?'status':active);
@@ -402,18 +608,21 @@ async function load(){
     if(stamp!==sequence)return;
     status(s);
     if(active==='modules')document.dispatchEvent(new CustomEvent('manager-devices',{detail:s.devices}));
-    if(active==='devices'){devices=s.devices;drawDevices()}
+    if(active==='devices'){
+      devices=s.devices;
+      drawDevices();
+    }
     if(log){events=result.events;drawLog(result);queryDirty=false}
   }catch{
     if(stamp!==sequence)return;
     status(null);
+    if(active==='events'&&!paused){events=[];drawLog()}
     if(active==='events'&&(!paused||queryDirty)){
       el('logNotice').hidden=false;
       el('logNotice').textContent='Log konnte nicht geladen werden. Erneuter Versuch läuft.';
     }
     if(active==='modules')document.dispatchEvent(new CustomEvent('manager-devices',{detail:[]}));
     if(active==='devices'){devices=[];drawDevices()}
-    if(active==='events'&&!paused){events=[];drawLog()}
   }finally{
     if(stamp===sequence)timer=setTimeout(load,active==='events'&&!paused?2000:['settings','modules','output'].includes(active)?10000:5000);
   }

@@ -12,7 +12,8 @@ function channel(device,a,i){
     case 'bosch':return [a.name+' · '+p.service+'.'+p.key];
     case 'zwave':{
       const k=p.id,base='Endpoint '+k.endpoint+' · CC '+k.commandClass+' · ';
-      return [base+k.property+(k.propertyKey!=null?' / '+k.propertyKey:''),base+'targetValue'];
+      const read=base+k.property+(k.propertyKey!=null?' / '+k.propertyKey:'');
+      return [read,p.led?'LED '+p.led+' · '+read:base+'targetValue'];
     }
     default:{
       const label={1:'Ein/Aus',2:'Dimmen',5:'Temperatur',8:'Batterie',11:'Helligkeit',23:'Farbe',25:'Bewegung',40:'Taste',42:'Farbtemperatur'};
@@ -40,6 +41,21 @@ function output(a,device){
   return {type:a.type,unit:a.unit==='%25'?'%':a.unit==='%C2%B0C'?'°C':a.unit??''};
 }
 
+function heatitTest(device,node){
+  if(device?.module!=='zwave'||device.source.fingerprint?.join('/')!=='564/3/268')return;
+  const points=device.source.points,fields=[];
+  for(const led of [false,true]){
+    for(let n=1;n<=4;n++){
+      const i=points.findIndex(p=>led?p.led===n:p.scene&&p.type===40&&p.id.endpoint===0&&Number(p.id.propertyKey)===n);
+      const a=node.attributes[i];
+      if(!a||led&&!a.editable)return;
+      fields.push({id:a.id,name:(led?'LED ':'Taste ')+n,read:a.id,write:led?a.id:null,
+        editable:led?1:0,type:led?9:40,unit:''});
+    }
+  }
+  return {profile:26,name:node.name,image:'nodeicon_remote',fields};
+}
+
 export function preview({node,hihFields,rid},device){
   const fields=node.attributes.map((a,i)=>{
     const [read,write]=channel(device,a,i);
@@ -52,7 +68,7 @@ export function preview({node,hihFields,rid},device){
     const profile=kitchen(device)?2000:new Map([['Washer',6000],['Dryer',6001]]).get(model);
     if(profile)suggested.unshift(profile);
   }
-  return {id:node.id,rid,name:node.name,profile:kitchen(device)?2000:node.profile,image:node.image||'default',fields,suggested};
+  return {heatitTest:heatitTest(device,node),id:node.id,rid,name:node.name,profile:kitchen(device)?2000:node.profile,image:node.image||'default',fields,suggested};
 }
 
 // IDs and instances belong to the virtual slot. Only its values come from the selected input.
@@ -167,6 +183,7 @@ export function configureExperts(config,next,input,hue){
         throw Error('Hausgerätequellen haben sich geändert. Vorschau erneut öffnen.');
     }
     const plan=item.plan===null?null:validateExpert(node,item.plan);
+    if(plan?.profile===26&&d?.module==='enocean'&&d.source.kind==='ft55')plan.ft55ProfileExplicit=true;
     if(plan&&d?.module==='homeconnect'){
       plan.numericTimers=true;
       if(kitchen(d))plan.kitchenVersion=1;
@@ -204,8 +221,12 @@ export function createProjection(entries,config){
       return {f,a,base,type:f.type??base.type,unit:f.unit??base.unit};
     });
     slots.sort((x,y)=>Number(x.type!==x.base.type)-Number(y.type!==y.base.type));
+    // Number LED instances independently of the six physical switch channels.
+    const test=plan.profile===26&&fields.length===8&&heatitTest(device,node);
+    const compact=test&&test.fields.every(t=>fields.some(f=>f.id===t.id&&
+      (t.write===null?f.type===40:[1,9].includes(f.type))));
     for(const {f,a,type,unit} of slots){
-      let instance=a.instance??0;
+      let instance=compact?test.fields.findIndex(t=>t.id===f.id)%4:a.instance??0;
       while(used.has(type+':'+instance))instance++;
       used.add(type+':'+instance);
       formats.set(f.id,{type,instance,unit:unit==='%'||unit==='°C'?encodeURIComponent(unit):unit});

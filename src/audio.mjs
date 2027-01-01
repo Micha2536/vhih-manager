@@ -28,7 +28,7 @@ function address(host){
     socket.connect(1443,host,()=>{resolve(socket.address().address);socket.close()});
   });
 }
-export function audioService(config,port,{trace=()=>{},base=dir+'/audio',execute=run,sonos=playerClient(),route=address,available=fs.existsSync(python)}={}){
+export function audioService(config,port,{trace=()=>{},base=dir+'/audio',execute=run,sonos=playerClient(),echo,route=address,available=fs.existsSync(python)}={}){
   const index=base+'/library.json',links=new Map(),installing=new Set();
   const files=()=>fs.existsSync(index)?read(index):[];
   const ready=v=>voices.includes(v)&&['.onnx','.onnx.json'].every(ext=>fs.existsSync(base+'/'+v+ext));
@@ -37,7 +37,7 @@ export function audioService(config,port,{trace=()=>{},base=dir+'/audio',execute
   function validate(source){
     for(const item of source.items){
       if(item.kind==='file')ensure(files().some(f=>f.id===item.file),'Datei fehlt in der Audiothek.');
-      else ensure(ready(item.voice),'Stimme zuerst herunterladen.');
+      else if(!item.targets?.length||item.targets.some(id=>config.devices.some(d=>d.id===id&&d.module==='sonos')))ensure(ready(item.voice),'Stimme zuerst herunterladen.');
     }
   }
   async function upload(req,name){
@@ -158,13 +158,17 @@ export function audioService(config,port,{trace=()=>{},base=dir+'/audio',execute
     return {host,expected,ip};
   }
   async function probe(targets,classic=false,interruptRadio=false){
-    ensure(available,'Audio benötigt das 64-Bit-Image.');
     ensure(Array.isArray(targets)&&targets.length>0&&targets.length<=12&&new Set(targets).size===targets.length,'1 bis 12 Räume auswählen.');
-    const rooms=targets.map(id=>config.devices.find(d=>d.id===id&&d.enabled&&d.module==='sonos'));
-    ensure(rooms.every(Boolean),'Aktiven Sonos-Raum auswählen.');
+    const rooms=targets.map(id=>config.devices.find(d=>d.id===id&&d.enabled&&['sonos','echo'].includes(d.module)));
+    ensure(rooms.every(Boolean),'Aktiven Lautsprecher auswählen.');
+    ensure(available||rooms.every(d=>d.module==='echo'),'Sonos benötigt das 64-Bit-Image.');
     const results=await Promise.all(rooms.map(async target=>{
       const label=[target.name,target.source.model].filter(Boolean).join(' · ');
       try{
+        if(target.module==='echo'){
+          const info=await echo.request({op:'state',uid:target.source.uid});
+          return label+' · Amazon verbunden'+(info.volume==null?'':' · '+info.volume+' %');
+        }
         const {host,expected}=await connection(target);
         if(classic===true){
           const level=await sonos.classic(target.source,undefined,undefined,interruptRadio);
@@ -218,21 +222,23 @@ export function audioService(config,port,{trace=()=>{},base=dir+'/audio',execute
   }
   const adapters={sonos:sendSonos};
   async function play(item,volume,verify=false){
-    ensure(available,'Audio benötigt das 64-Bit-Image.');
     ensure(!playing,'Eine andere Durchsage wird vorbereitet.');
     const source=normalizeAudio({volume,items:[{...item,slot:null}]},config.devices||[]);
+    const local=item.targets.some(id=>config.devices.some(d=>d.id===id&&d.module==='sonos'));
+    ensure(!local||available,'Audio benötigt das 64-Bit-Image.');
     validate(source);
     playing=true;
     try{
       // Both the preview test and worker triggers pass through here.
       const level=source.items[0].volume??volume;
-      const raw=await media(source.items[0]);
-      const file=source.items[0].classic&&item.kind==='speech'?await speechMp3(raw):raw;
+      const raw=local?await media(source.items[0]):null;
+      const file=local&&source.items[0].classic&&item.kind==='speech'?await speechMp3(raw):raw;
       const results=await Promise.all(item.targets.map(async id=>{
         const target=config.devices.find(d=>d.id===id);
         try{
           trace('toBackend','Audioausgabe · '+level+' %',id);
-          await adapters[target.module](target,file,level,verify,source.items[0].classic,source.items[0].interruptRadio);
+          if(target.module==='echo')await echo.request({op:'speech',uid:target.source.uid,text:source.items[0].text,announcement:!!source.items[0].announcement,volume:level});
+          else await adapters[target.module](target,file,level,verify,source.items[0].classic,source.items[0].interruptRadio);
           trace('fromBackend','Audioauftrag verarbeitet',id);
           return null;
         }

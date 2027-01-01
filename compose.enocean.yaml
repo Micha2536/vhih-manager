@@ -1,0 +1,6 @@
+services:
+  bridge:
+    devices:
+      - "${ENOCEAN_PORT}:/dev/enocean:rw"
+    group_add:
+      - "${ENOCEAN_GID}"

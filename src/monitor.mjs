@@ -17,6 +17,13 @@ export function createMonitor(mode='hih',route=()=>mode,sink) {
     const a=attrIndex.get(attr);
     const entry={seq:++seq,time:Date.now(),direction,text,id,attr,value,sender,
       kind:row?.kind,name:row?.node.name,attribute:a?.name,type:type??a?.type,unit:a?.unit};
+    if(direction==='fromModule'&&row?.kind==='enocean'&&a?.type===40){
+      row.presses??={};
+      const last=row.presses[attr];
+      if(value===1)row.presses[attr]={at:entry.time,count:(last?.count??0)+1};
+      if(value===2&&last)last.released=entry.time;
+      if(row.presses[attr])entry.press={...row.presses[attr]};
+    }
     if(sink)return sink(entry);
     history.unshift(entry);
     if (history.length>1000) history.pop();
@@ -70,8 +77,10 @@ export function createMonitor(mode='hih',route=()=>mode,sink) {
   function update(data,source) {
     const a=data.attribute,id=a?.node_id??data.node.id;
     const label=source==='local'?'Lokale Rückmeldung':source==='sync'?'Abgleich':a?'Wert':'Erreichbarkeit';
-    const text=index.get(id)?.kind==='sonos'&&a?.type===1&&a.instance===0
-      ?'Wiedergabe · current_value='+a.current_value+' · target_value='+a.target_value:label;
+    const kind=index.get(id)?.kind;
+    const player=(kind==='sonos'&&a?.type===1)||(kind==='echo'&&[1,2].includes(a?.type));
+    const text=player&&a.instance===0
+      ?(a.type===1?'Wiedergabe':'Lautstärke')+' · current_value='+a.current_value+' · target_value='+a.target_value:label;
     record('fromModule',text,id,a?.id,a?a.current_value:data.node.state);
   }
   // Log the projected HiH attribute separately from its backend source.
@@ -79,7 +88,7 @@ export function createMonitor(mode='hih',route=()=>mode,sink) {
     const id=nodeId||attrIndex.get(attributeId)?.node_id;
     record(direction,text,id,attributeId,value,type,sender);
   }
-  function snapshot(view) {
+  function snapshot(view,onlyId) {
     const problems=[];
     if(issue) problems.push(issue);
     if(changes) problems.push('Hue meldet eine Bestandsänderung. Beim nächsten Start abgleichen.');
@@ -87,14 +96,15 @@ export function createMonitor(mode='hih',route=()=>mode,sink) {
     if(usesMqtt(mode)&&broker===false)problems.push('MQTT-Broker nicht erreichbar.');
     if(usesHih(mode)&&model && !sockets.size) problems.push('Kein offener homee-WebSocket.');
     const devices=[];
-    for (const {node,kind,missing,rid,pins,labels,stale,hihFields,expert,watchMode,window:isWindow,issue:moduleIssue} of index.values()) {
-      const paused=missing&&['audio','roborock','homeconnect','zwave','sonos','bosch','shelly','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
+    for (const {node,kind,missing,rid,pins,labels,stale,hihFields,expert,watchMode,rssi,presses,scenes,indicatorModes,waveSettings,window:isWindow,issue:moduleIssue} of onlyId==null?index.values():[index.get(onlyId)].filter(Boolean)) {
+      const paused=missing&&['enocean','echo','audio','roborock','homeconnect','zwave','sonos','bosch','shelly','virtual_button','demo_default','mqtt','modbus','motionblinds','velux'].includes(kind);
       if(missing&&!paused) problems.push('#'+node.id+' '+node.name+' · reserviert, im Abruf nicht enthalten');
       else if(!paused&&moduleIssue) problems.push('#'+node.id+' '+node.name+' · '+moduleIssue);
       else if(!paused&&node.state===2) problems.push('#'+node.id+' '+node.name+' · als unerreichbar gemeldet');
       for(const a of node.attributes) if(a.current_value==null)
         problems.push('#'+a.id+' '+node.name+' · kein aktueller Wert');
       if(view==='devices') devices.push({id:node.id,name:node.name,profile:node.profile,kind,rid,pins,watchMode,
+        ...(scenes?{scenes,indicatorModes,waveSettings}:{}),
         ...(expert?{expert}:{}),
         ...(isWindow?{window:true}:{}),
         controls:missing||node.state===2?undefined:model.controls?.get(node.id),
@@ -102,8 +112,10 @@ export function createMonitor(mode='hih',route=()=>mode,sink) {
         status:paused?'paused':missing?'missing':node.state===2?'offline':'present',
         attrs:node.attributes.map(a=>({id:a.id,name:a.name,type:a.type,unit:a.unit,instance:a.instance,
           ...(expert?{hih:expert.ids.includes(a.id)}:['bosch','roborock'].includes(kind)&&hihFields?{hih:hihFields.has(a.id)}:{}),
-          ...(['audio','roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt'].includes(kind)?{display:stale?.has(a.id)||(kind==='bosch'&&a.type===14&&a.current_value==null)?'Kein aktueller Wert':
-            ['audio','roborock','homeconnect','zwave','sonos','bosch'].includes(kind)&&a.unit==='text'?a.data:['bosch','zwave'].includes(kind)&&a.type===14?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
+          ...(['echo','audio','roborock','homeconnect','zwave','sonos','bosch','modbus','mqtt','enocean'].includes(kind)?{display:stale?.has(a.id)||(kind==='bosch'&&a.type===14&&a.current_value==null)?'Kein aktueller Wert':
+            ['echo','audio','roborock','homeconnect','zwave','sonos','bosch'].includes(kind)&&a.unit==='text'?a.data:['bosch','zwave'].includes(kind)&&a.type===14?(a.current_value?'Offen':'Geschlossen'):labels?.[a.id]?.[a.current_value],customUnit:a.unit}:{}),
+          ...(presses?.[a.id]?{press:{...presses[a.id]}}:{}),
+          ...(kind==='enocean'&&a.type===33&&rssi!=null?{rssi}:{}),
           value:a.current_value,target:a.target_value,editable:a.editable,min:a.minimum,max:a.maximum}))});
     }
     const result={mode,broker,started,now:Date.now(),uptime:Math.floor(process.uptime()),lastHue,hue,

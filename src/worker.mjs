@@ -1,4 +1,6 @@
+import {enoceanEvent} from './modules/enocean.mjs';
 import {sonosEvent} from './modules/sonos.mjs';
+import {echoReply} from './modules/echo.mjs';
 import {audioReply} from './modules/audio.mjs';
 import robots,{robotReply} from './modules/roborock.mjs';
 import {updateAppliance} from './modules/homeconnect.mjs';
@@ -26,10 +28,30 @@ const monitor=createMonitor(mode,id=>route(id),process.env.VHIH_LOG_IPC==='1'?ev
 }:undefined);
 const log=(...args)=>console.log(new Date().toISOString(),'[Manager]',...args);
 let control,reload,detach,flows;
+let streaming=false;
+const dirty=new Set();
+function publishDevice(id){
+  if(!streaming||!process.connected)return;
+  const device=monitor.snapshot('devices',id).devices[0];
+  if(device)process.send({device},()=>{});
+}
+monitor.deviceChanged=id=>{
+  if(!streaming||dirty.has(id))return;
+  dirty.add(id);
+  queueMicrotask(()=>{if(dirty.delete(id))publishDevice(id)});
+};
+function refreshInventory(){
+  if(streaming&&process.connected)process.send({inventoryChanged:true},()=>{});
+}
 process.on('message',async ({id,view,command})=>{
+  if(view==='deviceStream'){streaming=command;return}
+
   if(view==='automations'){
     let data;
-    try{data=flows?.request(command)??{error:'Automationen nicht bereit.'}}
+    try{
+      data=flows?.request(command)??{error:'Automationen nicht bereit.'};
+      if(!data.error&&['save','delete','toggle'].includes(command?.op))refreshInventory();
+    }
     catch(e){data={error:e.code?'Automationen konnten nicht gespeichert werden.':e.message}}
     if(process.connected)process.send({id,data});
     return;
@@ -41,7 +63,9 @@ process.on('message',async ({id,view,command})=>{
     if(process.connected)process.send({id,data:!!data});
     return;
   }
+  if(view==='enocean')return enoceanEvent(command);
   if(view==='sonos-event')return sonosEvent(command);
+  if(view==='echo')return echoReply(command);
   if(view==='audio')return audioReply(command);
   if(view==='robot-refresh')return robots.refresh(command.nodeId);
   if(view==='robot')return robotReply(command);
@@ -81,6 +105,10 @@ async function start(){
   function send(value,origin){
     const id=value.attribute?.node_id??value.node?.id;
     monitor.update(value,origin);
+    if(streaming&&value.attribute?.type===40){
+      dirty.delete(id);
+      publishDevice(id);
+    }else monitor.deviceChanged(id);
     flows?.update(value);
     if(route(id)==='hih')api?.send(value);
     if(route(id)==='mqtt')mqtt?.publish(id,false,value);
@@ -106,6 +134,7 @@ async function start(){
     }
     monitor.ready(model);
     flows?.rebuild();
+    refreshInventory();
     if(api){
       const entries=model.entries.filter(e=>route(e.node.id)==='hih');
       motors=new Map((next.devices||[]).filter(d=>d.module==='motionblinds')

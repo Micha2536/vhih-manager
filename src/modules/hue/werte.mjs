@@ -1,3 +1,4 @@
+import {effectBody} from './effects.mjs';
 import {rgbtoxy,xytorgb} from './farbe.mjs';
 
 export function connect(model,send,write,log=console.log) {
@@ -10,6 +11,10 @@ export function connect(model,send,write,log=console.log) {
     if (!model.online.has(node.id)) continue;
     if (['light','room','zone'].includes(kind)) lights.set(rid,row);
     for (const a of node.attributes) {
+      if(kind==='light'&&a.type===177&&a.instance>0){
+        if(!controls.has(node.id))controls.set(node.id,{});
+        controls.get(node.id)['177:'+a.instance]={min:0,max:1,value:a.current_value,name:a.name,effect:a.data};
+      }
       if (a.editable) commands.set(a.id,{row,a});
       if (pins[a.id]) sensors.set(pins[a.id],a);
     }
@@ -35,6 +40,14 @@ export function connect(model,send,write,log=console.log) {
       const c=controls.get(row.node.id)||{};
       controls.set(row.node.id,c);
       const group=type==='grouped_light';
+      const effect=msg.effects_v2?.status?.effect??msg.effects?.status;
+      if(!group&&typeof effect==='string'){
+        for(const a of row.node.attributes)if(a.type===177&&a.instance>0){
+          const active=Number(effect===a.data);
+          c['177:'+a.instance].value=active;
+          update(a,active,notify);
+        }
+      }
       if(!group&&Array.isArray(msg.alert?.action_values)){
         if(msg.alert.action_values.includes('breathe'))c[177]={min:1,max:1,value:0};
         else delete c[177];
@@ -103,12 +116,12 @@ export function connect(model,send,write,log=console.log) {
     if (target==null || !String(target).trim() || !Number.isFinite(n) || n<a.minimum || n>a.maximum ||
       (a.step_value===1 && !Number.isInteger(n))) throw Error('Ungültiger Wert für '+id);
     if (row.kind==='relative_rotary') return update(a,n,true,true,'local');
-    const body=lightBody(a.type,n,a.instance);
+    const body=a.type===177&&a.instance?effectBody(row,a,n):lightBody(a.type,n,a.instance);
     const kind=row.kind==='light'?'light':'grouped_light';
     log('homee → Hue',row.node.id,a.id,n,a.type,sender);
     await write(kind,row.rid,body);
     log('Hue akzeptiert',a.id,undefined,undefined,undefined,sender);
-    if (a.type===177) update(a,0,true,true,'local');
+    if (a.type===177&&!a.instance) update(a,0,true,true,'local');
   }
   function lightBody(type,n,instance){
     let body;
@@ -133,16 +146,24 @@ export function connect(model,send,write,log=console.log) {
 
   async function control({nodeId,rid,type,value,values,sender,instance=0}){
     const row=lights.get(rid);
-    const range=controls.get(nodeId)?.[type];
+    const effect=type===177&&Number.isInteger(instance)&&instance>0;
+    const range=controls.get(nodeId)?.[effect?'177:'+instance:type];
     if(!row||row.node.id!==nodeId||row.node.state===2||row.missing||!model.online.has(nodeId))
       return {status:409,error:'Gerät ist nicht verfügbar. Bitte Liste aktualisieren.'};
-    if(instance!==0||![1,2,23,42,177].includes(type)||!range||!Number.isInteger(value)||value<range.min||value>range.max)
+    if((instance!==0&&!effect)||![1,2,23,42,177].includes(type)||!range||!Number.isInteger(value)||value<range.min||value>range.max)
       return {status:400,error:'Funktion oder Wert wird nicht unterstützt.'};
     if((type===177&&values!=null)||Object.hasOwn(values||{},177))
       return {status:400,error:'Identifikation einzeln auslösen.'};
     if(pending.has(nodeId))return {status:409,error:'Für dieses Gerät läuft bereits ein Befehl.'};
     pending.add(nodeId);
     try{
+      if(effect){
+        const a=row.node.attributes.find(a=>a.type===177&&a.instance===instance);
+        log('Hue-Auftrag',nodeId,a.id,value,type,sender||'Panel');
+        await write('light',rid,effectBody(row,a,value));
+        log('Panel → Hue',nodeId,a.id,value,type,sender||'Panel');
+        return {ok:true};
+      }
       // A single MQTT light message must result in one Hue PUT.
       const body={};
       for(const [key,n] of Object.entries(values||{[type]:value})){
@@ -151,9 +172,9 @@ export function connect(model,send,write,log=console.log) {
         Object.assign(body,lightBody(Number(key),n,instance));
       }
       for(const [key,n] of Object.entries(values||{[type]:value}))
-        log('Hue-Auftrag',nodeId,row.node.attributes.find(a=>a.type===Number(key))?.id,n,Number(key),sender||'Panel');
+        log('Hue-Auftrag',nodeId,row.node.attributes.find(a=>a.type===Number(key)&&!a.instance)?.id,n,Number(key),sender||'Panel');
       await write(row.kind==='light'?'light':'grouped_light',rid,body);
-      log('Panel → Hue',nodeId,row.node.attributes.find(a=>a.type===type)?.id,value,type,sender||'Panel');
+      log('Panel → Hue',nodeId,row.node.attributes.find(a=>a.type===type&&!a.instance)?.id,value,type,sender||'Panel');
       return {ok:true};
     }catch{
       log('Panel-Fehler',nodeId);
